@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bb32ee6888371cc499f5a18049aef33a, type: 3}
+  m_Name: DefaultTileTheme
+  m_EditorClassIdentifier: JewelForge.Gameplay::JewelForge.Gameplay.TileTheme
+  entries:
+  - displayName: Ember
+    sprite: {fileID: 21300000, guid: 11e7afd26d9d8b04fb4d6bad14bef3c1, type: 3}
+    accent: {r: 0.9019608, g: 0.22352941, b: 0.27450982, a: 1}
+  - displayName: Amber
+    sprite: {fileID: 21300000, guid: 68890c2c2e53b804a86833e24883b3a0, type: 3}
+    accent: {r: 1, g: 0.7176471, b: 0.011764706, a: 1}
+  - displayName: Leaf
+    sprite: {fileID: 21300000, guid: a6bf4495087addc4bb8049e314fed771, type: 3}
+    accent: {r: 0.1764706, g: 0.7764706, b: 0.3254902, a: 1}
+  - displayName: Tide
+    sprite: {fileID: 21300000, guid: 8948af7818dd3c74aa0e3d4908a436ab, type: 3}
+    accent: {r: 0.22745098, g: 0.5254902, b: 1, a: 1}
+  - displayName: Orchid
+    sprite: {fileID: 21300000, guid: c983c245771440f49830cde1d4c5c64c, type: 3}
+    accent: {r: 0.6156863, g: 0.30588236, b: 0.8666667, a: 1}
+  - displayName: Frost
+    sprite: {fileID: 21300000, guid: 174e4808deaac3b499a4e3081eb220f9, type: 3}
+    accent: {r: 0.5568628, g: 0.9254902, b: 0.9607843, a: 1}

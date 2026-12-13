@@ -1,0 +1,22 @@
+{
+    "name": "JewelForge.Editor",
+    "rootNamespace": "JewelForge.Editor",
+    "references": [
+        "JewelForge.Core",
+        "JewelForge.Gameplay",
+        "Unity.InputSystem",
+        "Unity.TextMeshPro",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

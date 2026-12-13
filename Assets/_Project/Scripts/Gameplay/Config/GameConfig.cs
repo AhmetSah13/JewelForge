@@ -42,9 +42,10 @@ namespace JewelForge.Gameplay
     [CreateAssetMenu(menuName = "JewelForge/Game Config", fileName = "GameConfig")]
     public sealed class GameConfig : ScriptableObject
     {
+        [Tooltip("Defaults for new levels and a debug seed override.")]
         [SerializeField] private BoardConfig board;
         [SerializeField] private TileTheme tileTheme;
-        [Tooltip("Levels in play order. The game starts at the first one.")]
+        [Tooltip("Levels in play order. Each one unlocks when the previous one is won.")]
         [SerializeField] private LevelConfig[] levels = Array.Empty<LevelConfig>();
 
         [Header("Scoring")]
@@ -61,6 +62,7 @@ namespace JewelForge.Gameplay
         public int LevelCount => levels.Length;
         public int PointsPerTile => pointsPerTile;
         public AnimationSettings Animation => animationSettings;
+        public ScoringRules Scoring => new ScoringRules(pointsPerTile, pointsPerBlockerLayer, pointsPerSpecialCreated);
 
         public LevelConfig GetLevel(int index)
         {
@@ -72,34 +74,84 @@ namespace JewelForge.Gameplay
             return levels[index] != null ? levels[index] : throw new InvalidOperationException($"{name}: level {index} is not assigned.");
         }
 
-        /// <summary>Validates references and builds domain settings for a level. Throws with a clear message on bad config.</summary>
-        public GameSessionSettings CreateSessionSettings(int levelIndex)
+        /// <summary>Stable ids of the levels in play order (for progress and unlocks).</summary>
+        public List<string> GetLevelIds()
         {
-            if (board == null) throw new InvalidOperationException($"{name}: Board config is not assigned.");
-            if (tileTheme == null) throw new InvalidOperationException($"{name}: Tile theme is not assigned.");
-            if (tileTheme.Count < board.TileTypeCount)
-            {
-                throw new InvalidOperationException(
-                    $"{name}: Tile theme '{tileTheme.name}' has {tileTheme.Count} entries but the board uses {board.TileTypeCount} types.");
-            }
-
-            LevelConfig level = GetLevel(levelIndex);
-            var scoring = new ScoringRules(pointsPerTile, pointsPerBlockerLayer, pointsPerSpecialCreated);
-            try
-            {
-                return new GameSessionSettings(board.Width, board.Height, board.TileTypeCount, level.MoveLimit,
-                    level.CreateGoals(), scoring, level.CreateBlockers(board.Width, board.Height));
-            }
-            catch (ArgumentException exception)
-            {
-                throw new InvalidOperationException($"{level.name}: {exception.Message}", exception);
-            }
+            var ids = new List<string>(levels.Length);
+            foreach (LevelConfig level in levels) ids.Add(level != null ? level.LevelId : string.Empty);
+            return ids;
         }
 
-        /// <summary>The configured fixed seed, or a fresh one for each game.</summary>
-        public int NextSeed()
+        /// <summary>Validates references and builds domain settings for a level. Throws with a clear message on bad config.</summary>
+        public GameSessionSettings CreateSessionSettings(int levelIndex) => CreateSessionSettings(GetLevel(levelIndex));
+
+        public GameSessionSettings CreateSessionSettings(LevelConfig level)
         {
-            return board != null && board.UseFixedSeed ? board.FixedSeed : Environment.TickCount;
+            if (level == null) throw new ArgumentNullException(nameof(level));
+            if (tileTheme == null) throw new InvalidOperationException($"{name}: Tile theme is not assigned.");
+            if (tileTheme.Count < level.TileTypeCount)
+            {
+                throw new InvalidOperationException(
+                    $"{level.name}: uses {level.TileTypeCount} gem types but tile theme '{tileTheme.name}' has {tileTheme.Count} entries.");
+            }
+
+            return level.CreateSessionSettings(Scoring);
+        }
+
+        /// <summary>
+        /// Seed for the next attempt at a level: the board config's debug seed if enabled, else the
+        /// level's fixed seed if it has one, else a fresh seed.
+        /// </summary>
+        public int NextSeed(int levelIndex)
+        {
+            if (board != null && board.UseFixedSeed) return board.FixedSeed;
+
+            LevelConfig level = levelIndex >= 0 && levelIndex < levels.Length ? levels[levelIndex] : null;
+            return level != null && level.UseFixedSeed ? level.FixedSeed : Environment.TickCount;
+        }
+
+        /// <summary>
+        /// Validates one level: identity (id set and unique in this config), structure (anything that
+        /// stops the level from loading) and the domain checks of <see cref="LevelValidator"/>.
+        /// </summary>
+        public List<ValidationIssue> ValidateLevel(LevelConfig level, int sampledGames = LevelValidator.DefaultSampledGames)
+        {
+            if (level == null) throw new ArgumentNullException(nameof(level));
+
+            var issues = new List<ValidationIssue>();
+            if (string.IsNullOrWhiteSpace(level.LevelId))
+            {
+                issues.Add(new ValidationIssue(IssueSeverity.Error, "The level has no id; saved progress cannot refer to it."));
+            }
+            else
+            {
+                foreach (LevelConfig other in levels)
+                {
+                    if (other != null && other != level && other.LevelId == level.LevelId)
+                    {
+                        issues.Add(new ValidationIssue(IssueSeverity.Error, $"Level id '{level.LevelId}' is also used by '{other.name}'."));
+                    }
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(level.DisplayName))
+            {
+                issues.Add(new ValidationIssue(IssueSeverity.Warning, "The level has no display name."));
+            }
+
+            GameSessionSettings settings;
+            try
+            {
+                settings = CreateSessionSettings(level);
+            }
+            catch (InvalidOperationException exception)
+            {
+                issues.Add(new ValidationIssue(IssueSeverity.Error, exception.Message));
+                return issues;
+            }
+
+            issues.AddRange(LevelValidator.Validate(settings, level.UseFixedSeed ? level.FixedSeed : (int?)null, sampledGames));
+            return issues;
         }
     }
 }

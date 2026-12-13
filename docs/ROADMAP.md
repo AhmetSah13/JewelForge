@@ -23,12 +23,17 @@ Each phase ends with passing tests, a clean Console and an updated
 - Hint system on idle (ranks `MoveFinder` moves)
 - `SwapResult` steps extended with activations, blocker hits and created specials for the view
 
-## Phase 3 — Level Editor & Level Progression
+## Phase 3 — Level Editor & Level Progression ✅
 
-- Extend level data: board mask/shape, per-level spawn rules and seed, more blocker types
-- Editor tool for authoring levels (likely Unity Graph Toolkit or a custom window)
-- Level map, unlock flow and local save of progress and stars (Phase 2 lets players switch
-  levels freely)
+- Per-level board size, gem types, optional fixed seed, star thresholds and starting gems
+- Level Editor window: level list (create, duplicate, reorder), settings, paintable board,
+  generated-board preview, validation, simulation-based difficulty analysis
+- Fifteen levels of rising difficulty, balanced with headless simulation
+- Level selection screen, sequential unlocks, 1-3 stars, best scores
+- JSON save with safe handling of missing and damaged files; Retry / Next / Levels flows
+
+Left out of scope on purpose and not scheduled for a later phase: board masks (non-rectangular
+boards), new blocker types and special gems as starting tiles.
 
 ## Phase 4 — UI, Animations, VFX, Audio & Game Economy
 

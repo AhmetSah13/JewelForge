@@ -47,7 +47,7 @@ move validator later).
 | `MoveFinder` | Valid swaps (match-making or special-activating), deadlock detection |
 | `HintFinder` | Ranks valid swaps: activates specials > uses or creates a special > plain match |
 | `SpecialEffects` | Geometry of every activation and combination (rows, columns, squares, colours) |
-| `BoardGenerator` | Fills without matches (per-cell type exclusion), retries until a valid move exists |
+| `BoardGenerator` | Places designer-fixed starting gems, fills the rest without matches (per-cell type exclusion against every placed neighbour), retries until a valid move exists |
 | `GravityResolver` | Compacts columns and refills from the top; reports falls and spawns |
 | `BoardShuffler` | Fisher–Yates over the existing tiles until match-free and playable; regenerates as a fallback |
 | `Match3Engine` | Validates a swap, resolves specials and cascades, reshuffles on deadlock, returns a `SwapResult` |
@@ -57,6 +57,11 @@ move validator later).
 | `BlockerLayout` | Parses the readable blocker rows stored in level assets |
 | `GameSession` | Level rules, score, move budget, goals, hints, win/lose; the only API the presentation layer calls |
 | `GameStateMachine` | Explicit transition table; illegal transitions throw |
+| `LayoutRows`, `TileLayout` | Readable per-cell layouts (top row first): editing helpers (get, set, resize keeping the bottom-left corner) and the starting-gem parser |
+| `StarThresholds` | Score thresholds for the second and third star; a win always earns one |
+| `PlayerProgress`, `LevelProgression` | Best stars and score per level id (never decrease, damaged values are sanitised); sequential unlocks |
+| `LevelSimulator` | Plays a level headlessly with a random or hint policy; win rate, goal completion, score percentiles, star suggestions |
+| `LevelValidator` | Exact checks (fixed seed playable, duplicate goals, star thresholds) and statistical ones (sampled seeds playable, every goal reached in simulation) |
 
 ### Special gems
 
@@ -112,9 +117,33 @@ stateDiagram-v2
     Lost --> Initializing: restart
 ```
 
+The game opens on the level selection screen; the session stays in `None` until a level is chosen.
 Input is accepted only in `Idle`. A rejected-but-attempted swap (`NoMatch`) also enters
 `Resolving`, so the swap-back animation is protected by the same lock. Restart is not allowed
 during `Resolving` (the transition table forbids it and the HUD disables the button).
+
+### Levels, stars and progress
+
+A level is data: board size, gem types, move limit, goals, star thresholds, optional fixed seed,
+and two readable layouts (blocker layers and starting gems, one string per row). `GameSessionSettings`
+validates everything once; starting gems that already form a match are rejected there, because the
+generator only guarantees "no match" for the cells it fills itself.
+
+Starting gems are placed first; every other cell excludes the types that would complete a run with
+any placed neighbour (left, right, above or below). Without starting gems the cells to the right and
+above are still empty, so the generator draws exactly the same numbers as in Phase 1 and 2: existing
+seeds keep producing the same boards (covered by a test against the old algorithm).
+
+Progress is keyed by a level's stable `levelId`, not by its index, so reordering levels in the
+config does not move stars to another level. The first level is always unlocked; every other level
+unlocks when the one before it in the play order has been won. Only wins are recorded: best stars
+and best score are kept independently and never decrease. `PlayerProgress` holds these rules; the
+Gameplay layer only stores them.
+
+**Simulation is an estimate.** `LevelSimulator` plays with two scripted policies: a random valid
+move and the greedy hint move. Their win rates rank levels against each other and drive star
+suggestions; they are not real players' win rates and they do not prove that a level can or cannot
+be solved. `LevelValidator` labels every check based on sampling as statistical.
 
 ### Determinism
 
@@ -162,7 +191,18 @@ sequenceDiagram
   an error instead of silently corrupting the board.
 - **`BoardInputHandler`** binds `<Pointer>/press` and `<Pointer>/position` in code, so mouse,
   pen and primary touch share one path; it supports tap-tap and swipe and only reports intent.
-- **`HudView`** shows pushed values and raises `RestartRequested`; the score rolls up over time.
+- **`HudView`** shows pushed values and raises `RestartRequested`, `NextLevelRequested` and
+  `LevelsRequested`; the score rolls up over time; the game-over card shows stars, "New best"
+  and the Levels / Retry / Next buttons.
+- **`LevelSelectView`** is a full-screen panel in the same scene. It instantiates one
+  `LevelButtonView` per configured level from a template and raises `LevelChosen`; the controller
+  decides what is unlocked (from `LevelProgression`) and locks board input while the panel is open.
+- **`JsonProgressStore`** (behind `IProgressStore`) saves progress to
+  `Application.persistentDataPath/progress.json` with `JsonUtility`. A missing file means a new
+  player. A file that cannot be read (bad JSON, empty, unknown or newer format) is moved to
+  `progress.json.corrupt` and the player starts fresh with a warning. Saves write a temporary file
+  and then replace the old one. Tests inject their own store before `Start()`, so they never touch
+  the real save.
 - **`CameraFitter`** sizes the orthographic camera so the board fits the band between the HUD
   bars for any aspect ratio, including safe-area insets.
 
@@ -170,13 +210,14 @@ sequenceDiagram
 
 | Asset | Contents |
 |---|---|
-| `BoardConfig` | Width, height, gem type count, optional fixed seed |
+| `BoardConfig` | Defaults for new levels (width, height, gem types) and a debug seed that overrides every level |
 | `TileTheme` | Sprite and accent colour per gem type; special overlays and the colour bomb sprite |
-| `LevelConfig` | Display name, move limit, goals, blocker rows (top row first, `.` or `1`-`3`) |
+| `LevelConfig` | Progress id, display name, board size, gem types, optional fixed seed, move limit, goals, star thresholds, blocker rows (`.` or `1`-`3`) and starting-gem rows (`.` or a type digit), top row first |
 | `GameConfig` | References to the above, ordered level list, scoring, animation and hint timings |
 
-`GameConfig.CreateSessionSettings(levelIndex)` validates references and converts Unity-side
-config into the engine-independent `GameSessionSettings`; `GameSession.StartNewGame(settings, seed)`
+`GameConfig.CreateSessionSettings(level)` validates references and converts Unity-side
+config into the engine-independent `GameSessionSettings`; `GameConfig.ValidateLevel` adds id checks
+(set and unique) to `LevelValidator`; `GameSession.StartNewGame(settings, seed)`
 switches levels without re-wiring events.
 
 - **Hints:** `GameController` counts idle time in `Idle` and asks the session for a hint after
@@ -195,6 +236,23 @@ created only when their assets do not exist. Serialized references are assigned 
 `SerializedObject` and fail loudly when null. Generating content from code keeps the scene
 reproducible and reviewable in diffs.
 
+Levels: the fifteen shipped levels are defined in `SampleLevels.cs`. A sample asset is written
+only when it does not exist; for an existing asset only unset values (empty id, star thresholds
+left at 0) are filled in. Newly created samples are appended to the play order, a sample the
+designer removed from the list stays removed, and levels created in the Level Editor are never
+touched. Missing or duplicate ids are replaced with new random ids.
+
+### Level Editor
+
+`LevelEditorWindow` (IMGUI, **JewelForge > Level Editor**) edits the `GameConfig` play order and
+the selected `LevelConfig` through `SerializedObject`, so every change supports Undo and marks the
+asset dirty. The board canvas paints starting gems and blocker layers (layouts are resized keeping
+the bottom-left corner, so painted cells keep their coordinates) or previews the board generated
+for a seed. Validation and analysis call the same Core code the game uses. Asset operations
+(`LevelAssetUtility`: create, duplicate with a new id, reorder, remove from the list, repair ids)
+live outside the window so they are unit-tested. IMGUI was chosen over UI Toolkit or Graph
+Toolkit because the tool is a grid painter plus a form; it needs no graph and no styling.
+
 Notable pitfall handled there: opening a new scene in `Single` mode unloads assets no scene
 references, which destroys freshly generated prefabs held only by C# variables; the builder
 opens the new scene before generating assets.
@@ -206,3 +264,5 @@ opens the new scene before generating assets.
 | EditMode (`JewelForge.Tests.EditMode`) | RNG reference values and determinism, match/move detection, generation invariants over 300 seeds, gravity/refill, cascades with scripted refills, overlapping runs, deadlock reshuffle and regeneration fallback, session rules and state machine, randomized play-throughs checking board invariants after every move, swipe and layout math |
 | EditMode, Phase 2 | Special creation per shape, single activations, chains, every combination, special-aware move detection, blocker hits and scoring, goal tracking, level validation, blocker layout parsing, hint ranking, randomized play-throughs with specials |
 | PlayMode (`JewelForge.Tests.PlayMode`) | Real `Game` scene: boot state, camera framing, valid and invalid swaps with view/model sync (including specials), input lock, restart determinism, game over panel, reshuffle playback, colour bomb and combo playback, blocker display, hints, level navigation |
+| EditMode, Phase 3 | Layout editing and parsing, generation with starting gems (and equality with the previous generator without them), settings validation, stars, progress rules and unlocks, simulation (determinism, ranking, cancel, star suggestion), validator (exact vs statistical findings), JSON store (round trip, missing, damaged, newer and hand-edited files), level config conversion and id validation, every shipped level validating without errors, Level Editor asset operations (unique ids on create and duplicate) |
+| PlayMode, Phase 3 | Boot into level selection with only level 1 unlocked, locked levels cannot start, Levels button, a real win saving stars and unlocking level 2 (and surviving a scene reload with the same save file), a damaged save set aside at boot, Retry on the game-over card |

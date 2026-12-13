@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using JewelForge.Core;
 using JewelForge.Gameplay;
 using TMPro;
 using UnityEditor;
@@ -45,7 +47,11 @@ namespace JewelForge.Editor
         // HUD layout at the 1080x1920 reference resolution.
         private const int MaxGoalChips = 3;
         private const float TopBarGoalsShare = 0.33f;
-        private const float GameOverButtonSpread = 220f;
+        private const float GameOverButtonSpacing = 300f;
+        private const int LevelSelectColumns = 3;
+
+        private static readonly Vector2 GameOverButtonSize = new Vector2(280f, 130f);
+        private static readonly Vector2 LevelButtonSize = new Vector2(300f, 340f);
 
         private static readonly Vector2 ReferenceResolution = new Vector2(1080f, 1920f);
 
@@ -61,6 +67,7 @@ namespace JewelForge.Editor
             public static readonly Color TextSecondary = ProceduralSprites.ColorFromHex("#AEB6E0");
             public static readonly Color TextOnAccent = ProceduralSprites.ColorFromHex("#1C2246");
             public static readonly Color Overlay = new Color(0.03f, 0.04f, 0.1f, 0.72f);
+            public static readonly Color StarMissing = ProceduralSprites.ColorFromHex("#3A4170");
         }
 
         /// <summary>Font sizes at the 1080x1920 reference resolution.</summary>
@@ -93,74 +100,6 @@ namespace JewelForge.Editor
             public SpriteRenderer Blocker;
             public SpriteRenderer Flash;
         }
-
-        /// <summary>
-        /// Sample levels showing the Phase 2 mechanics. Written only when the asset does not exist yet,
-        /// so levels edited in the Inspector survive a rebuild. Targets are tuned with the simulation
-        /// described in docs/PROJECT_STATUS.md.
-        /// </summary>
-        private readonly struct SampleLevel
-        {
-            public readonly string FileName;
-            public readonly string DisplayName;
-            public readonly int MoveLimit;
-            public readonly LevelConfig.GoalEntry[] Goals;
-            public readonly string[] BlockerRows;
-
-            public SampleLevel(string fileName, string displayName, int moveLimit, LevelConfig.GoalEntry[] goals, string[] blockerRows)
-            {
-                FileName = fileName;
-                DisplayName = displayName;
-                MoveLimit = moveLimit;
-                Goals = goals;
-                BlockerRows = blockerRows;
-            }
-        }
-
-        private static SampleLevel[] SampleLevels()
-        {
-            return new[]
-            {
-                new SampleLevel("Level01_FirstSparks", "First Sparks", 20,
-                    new[] { ScoreGoal(1500), CollectGoal(0, 15) },
-                    Array.Empty<string>()),
-                new SampleLevel("Level02_FrozenGarden", "Frozen Garden", 30,
-                    new[] { BlockersGoal(), ScoreGoal(1500) },
-                    new[]
-                    {
-                        "........",
-                        "........",
-                        "..1111..",
-                        ".112211.",
-                        ".112211.",
-                        "..1111..",
-                        "........",
-                        "........",
-                    }),
-                new SampleLevel("Level03_CrystalVault", "Crystal Vault", 30,
-                    new[] { BlockersGoal(), CollectGoal(3, 18), ScoreGoal(2500) },
-                    new[]
-                    {
-                        "........",
-                        "..1..1..",
-                        "...11...",
-                        ".1.22.1.",
-                        ".1.22.1.",
-                        "...11...",
-                        "..1..1..",
-                        "........",
-                    }),
-            };
-        }
-
-        private static LevelConfig.GoalEntry ScoreGoal(int target) =>
-            new LevelConfig.GoalEntry { kind = Core.GoalKind.Score, amount = target };
-
-        private static LevelConfig.GoalEntry CollectGoal(int tileType, int count) =>
-            new LevelConfig.GoalEntry { kind = Core.GoalKind.CollectTiles, tileType = tileType, amount = count };
-
-        private static LevelConfig.GoalEntry BlockersGoal() =>
-            new LevelConfig.GoalEntry { kind = Core.GoalKind.ClearBlockers };
 
         [MenuItem("JewelForge/Setup/1. Import TMP Essentials")]
         public static bool ImportTmpEssentials()
@@ -267,58 +206,105 @@ namespace JewelForge.Editor
             AssignIfMissing(configObject.FindProperty("tileTheme"), theme);
 
             SerializedProperty levels = configObject.FindProperty("levels");
-            if (levels.arraySize == 0)
+            bool listWasEmpty = levels.arraySize == 0;
+            foreach ((LevelConfig sample, bool isNew) in CreateSampleLevels())
             {
-                LevelConfig[] samples = CreateSampleLevels();
-                levels.arraySize = samples.Length;
-                for (int i = 0; i < samples.Length; i++) levels.GetArrayElementAtIndex(i).objectReferenceValue = samples[i];
-            }
-            else
-            {
-                CreateSampleLevels(); // restores deleted sample assets without touching the configured list
+                // An empty list gets every sample. Otherwise only levels created in this run join the play
+                // order: a sample the designer removed from the list stays removed, and their order is kept.
+                if ((!isNew && !listWasEmpty) || ContainsReference(levels, sample)) continue;
+                levels.arraySize++;
+                levels.GetArrayElementAtIndex(levels.arraySize - 1).objectReferenceValue = sample;
             }
 
             configObject.ApplyModifiedPropertiesWithoutUndo();
+            LevelAssetUtility.EnsureUniqueLevelIds(config);
 
             EditorUtility.SetDirty(theme);
             EditorUtility.SetDirty(config);
             return config;
         }
 
-        private static LevelConfig[] CreateSampleLevels()
+        /// <summary>
+        /// Writes sample levels whose assets do not exist yet and returns every sample with that flag. Existing assets are
+        /// designer data: only values that are still unset (progress id, star thresholds) are filled in.
+        /// </summary>
+        private static List<(LevelConfig level, bool isNew)> CreateSampleLevels()
         {
-            SampleLevel[] samples = SampleLevels();
-            var levels = new LevelConfig[samples.Length];
-            for (int i = 0; i < samples.Length; i++)
+            var samples = new List<(LevelConfig, bool)>();
+            foreach (SampleLevelDefinition sample in SampleLevels.Create())
             {
-                SampleLevel sample = samples[i];
-                LevelConfig level = LoadOrCreate<LevelConfig>($"{LevelFolder}/{sample.FileName}.asset", out bool created);
-                levels[i] = level;
-                if (!created) continue;
-
+                LevelConfig level = LoadOrCreate<LevelConfig>($"{LevelFolder}/{sample.FileName}.asset", out bool isNew);
                 var levelObject = new SerializedObject(level);
-                levelObject.FindProperty("displayName").stringValue = sample.DisplayName;
-                levelObject.FindProperty("moveLimit").intValue = sample.MoveLimit;
-
-                SerializedProperty goals = levelObject.FindProperty("goals");
-                goals.arraySize = sample.Goals.Length;
-                for (int g = 0; g < sample.Goals.Length; g++)
+                if (isNew)
                 {
-                    SerializedProperty goal = goals.GetArrayElementAtIndex(g);
-                    goal.FindPropertyRelative("kind").enumValueIndex = (int)sample.Goals[g].kind;
-                    goal.FindPropertyRelative("amount").intValue = sample.Goals[g].amount;
-                    goal.FindPropertyRelative("tileType").intValue = sample.Goals[g].tileType;
+                    WriteSample(levelObject, sample);
                 }
-
-                SerializedProperty rows = levelObject.FindProperty("blockerRows");
-                rows.arraySize = sample.BlockerRows.Length;
-                for (int r = 0; r < sample.BlockerRows.Length; r++) rows.GetArrayElementAtIndex(r).stringValue = sample.BlockerRows[r];
+                else
+                {
+                    FillIfUnset(levelObject, sample);
+                }
 
                 levelObject.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(level);
+                samples.Add((level, isNew));
             }
 
-            return levels;
+            return samples;
+        }
+
+        private static void WriteSample(SerializedObject level, SampleLevelDefinition sample)
+        {
+            level.FindProperty("levelId").stringValue = sample.LevelId;
+            level.FindProperty("displayName").stringValue = sample.DisplayName;
+            level.FindProperty("width").intValue = sample.Width;
+            level.FindProperty("height").intValue = sample.Height;
+            level.FindProperty("tileTypeCount").intValue = sample.TileTypes;
+            level.FindProperty("moveLimit").intValue = sample.MoveLimit;
+            level.FindProperty("twoStarScore").intValue = sample.TwoStarScore;
+            level.FindProperty("threeStarScore").intValue = sample.ThreeStarScore;
+
+            SerializedProperty goals = level.FindProperty("goals");
+            goals.arraySize = sample.Goals.Length;
+            for (int g = 0; g < sample.Goals.Length; g++)
+            {
+                SerializedProperty goal = goals.GetArrayElementAtIndex(g);
+                goal.FindPropertyRelative("kind").enumValueIndex = (int)sample.Goals[g].kind;
+                goal.FindPropertyRelative("amount").intValue = sample.Goals[g].amount;
+                goal.FindPropertyRelative("tileType").intValue = sample.Goals[g].tileType;
+            }
+
+            WriteRows(level.FindProperty("blockerRows"), sample.BlockerRows);
+            WriteRows(level.FindProperty("tileRows"), sample.TileRows);
+        }
+
+        private static void FillIfUnset(SerializedObject level, SampleLevelDefinition sample)
+        {
+            SerializedProperty id = level.FindProperty("levelId");
+            if (string.IsNullOrWhiteSpace(id.stringValue)) id.stringValue = sample.LevelId;
+
+            SerializedProperty two = level.FindProperty("twoStarScore");
+            SerializedProperty three = level.FindProperty("threeStarScore");
+            if (two.intValue == 0 && three.intValue == 0)
+            {
+                two.intValue = sample.TwoStarScore;
+                three.intValue = sample.ThreeStarScore;
+            }
+        }
+
+        private static void WriteRows(SerializedProperty rows, string[] values)
+        {
+            rows.arraySize = values.Length;
+            for (int r = 0; r < values.Length; r++) rows.GetArrayElementAtIndex(r).stringValue = values[r];
+        }
+
+        private static bool ContainsReference(SerializedProperty array, Object value)
+        {
+            for (int i = 0; i < array.arraySize; i++)
+            {
+                if (array.GetArrayElementAtIndex(i).objectReferenceValue == value) return true;
+            }
+
+            return false;
         }
 
         private static GeneratedPrefabs CreatePrefabs(GeneratedArt art)
@@ -402,13 +388,14 @@ namespace JewelForge.Editor
             // UI
             new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
             HudView hud = BuildHud(art, out RectTransform topBar, out RectTransform bottomBar);
+            LevelSelectView levelSelect = BuildLevelSelect(hud.transform, art);
             SetReferences(cameraFitter, ("topReservedArea", topBar), ("bottomReservedArea", bottomBar));
 
             // Composition root
             var controllerObject = new GameObject("GameController");
             var controller = controllerObject.AddComponent<GameController>();
             SetReferences(controller, ("config", config), ("boardView", boardView), ("inputHandler", inputHandler),
-                ("hud", hud), ("cameraFitter", cameraFitter));
+                ("hud", hud), ("levelSelect", levelSelect), ("cameraFitter", cameraFitter));
 
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
             {
@@ -487,21 +474,18 @@ namespace JewelForge.Editor
                 goalChips[i] = new HudView.GoalChip { root = chip.gameObject, icon = iconImage, count = count };
             }
 
-            // Bottom bar: restart, level name with the seed for reproducing a board, level navigation.
+            // Bottom bar: restart, level name with the seed for reproducing a board, level selection.
             bottomBar = CreateRect("BottomBar", safeArea, Vector2.zero, new Vector2(1f, 0f), new Vector2(0.5f, 0f),
                 new Vector2(0f, 24f), new Vector2(-48f, 150f));
             UnityEngine.UI.Button restartButton = CreateButton("RestartButton", bottomBar, art.Panel, "Restart",
                 Palette.PanelLight, Palette.TextPrimary, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(16f, 0f),
                 new Vector2(300f, 120f));
-            UnityEngine.UI.Button nextLevelButton = CreateButton("NextLevelButton", bottomBar, art.Panel, ">",
+            UnityEngine.UI.Button levelsButton = CreateButton("LevelsButton", bottomBar, art.Panel, "Levels",
                 Palette.PanelLight, Palette.TextPrimary, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-16f, 0f),
-                new Vector2(120f, 120f));
-            UnityEngine.UI.Button previousLevelButton = CreateButton("PreviousLevelButton", bottomBar, art.Panel, "<",
-                Palette.PanelLight, Palette.TextPrimary, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-152f, 0f),
-                new Vector2(120f, 120f));
+                new Vector2(300f, 120f));
             RectTransform levelInfo = CreateRect("LevelInfo", bottomBar, Vector2.zero, Vector2.one);
-            SetOffsets(levelInfo, 332f, 0f, 304f, 0f);
-            TMP_Text levelText = CreateText("LevelText", levelInfo, "Level 1/3", TypeScale.Body, Palette.TextPrimary,
+            SetOffsets(levelInfo, 332f, 0f, 332f, 0f);
+            TMP_Text levelText = CreateText("LevelText", levelInfo, "Level 1/15", TypeScale.Body, Palette.TextPrimary,
                 TextAlignmentOptions.Center, true, new Vector2(0f, 0.45f), Vector2.one);
             levelText.enableAutoSizing = true;
             levelText.fontSizeMin = TypeScale.Caption * 0.75f;
@@ -509,38 +493,165 @@ namespace JewelForge.Editor
             TMP_Text seedText = CreateText("SeedText", levelInfo, "Seed 0", TypeScale.Caption * 0.85f, Palette.TextSecondary,
                 TextAlignmentOptions.Center, false, Vector2.zero, new Vector2(1f, 0.45f));
 
-            // Game over: dimmed overlay over the board with a centred card.
+            // Game over: dimmed overlay over the board with a centred card: title, stars, score, buttons.
             RectTransform overlay = CreateRect("GameOverPanel", canvasObject.transform, Vector2.zero, Vector2.one);
             UnityEngine.UI.Image overlayImage = AddImage(overlay, null, Palette.Overlay);
             overlayImage.raycastTarget = true; // blocks input to the board while shown
             RectTransform card = CreateRect("Card", overlay, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(900f, 660f));
+                Vector2.zero, new Vector2(960f, 780f));
             AddImage(card, art.Panel, Palette.PanelMid);
             TMP_Text gameOverTitle = CreateText("Title", card, "Level Complete!", TypeScale.Heading, Palette.Accent,
-                TextAlignmentOptions.Center, true, new Vector2(0f, 0.64f), new Vector2(1f, 0.92f));
+                TextAlignmentOptions.Center, true, new Vector2(0f, 0.76f), new Vector2(1f, 0.95f));
+            UnityEngine.UI.Image[] gameOverStars = CreateStarRow("Stars", card, art.StarIcon, new Vector2(0.5f, 0.66f), 120f, 140f);
             TMP_Text gameOverScore = CreateText("FinalScore", card, "Score 0", TypeScale.Body * 1.2f, Palette.TextPrimary,
-                TextAlignmentOptions.Center, false, new Vector2(0f, 0.42f), new Vector2(1f, 0.62f));
-            UnityEngine.UI.Button playAgainButton = CreateButton("PlayAgainButton", card, art.Panel, "Play Again",
-                Palette.PanelLight, Palette.TextPrimary, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 70f),
-                new Vector2(400f, 140f));
-            UnityEngine.UI.Button gameOverNextButton = CreateButton("NextLevelButton", card, art.Panel, "Next Level",
-                Palette.Accent, Palette.TextOnAccent, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(GameOverButtonSpread, 70f),
-                new Vector2(400f, 140f));
+                TextAlignmentOptions.Center, false, new Vector2(0f, 0.43f), new Vector2(1f, 0.56f));
+            TMP_Text gameOverNewBest = CreateText("NewBest", card, "New best!", TypeScale.Body, Palette.Accent,
+                TextAlignmentOptions.Center, true, new Vector2(0f, 0.33f), new Vector2(1f, 0.43f));
+            UnityEngine.UI.Button gameOverLevelsButton = CreateButton("LevelsButton", card, art.Panel, "Levels",
+                Palette.PanelLight, Palette.TextPrimary, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-GameOverButtonSpacing, 60f),
+                GameOverButtonSize);
+            UnityEngine.UI.Button playAgainButton = CreateButton("RetryButton", card, art.Panel, "Retry",
+                Palette.PanelLight, Palette.TextPrimary, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 60f),
+                GameOverButtonSize);
+            UnityEngine.UI.Button gameOverNextButton = CreateButton("NextLevelButton", card, art.Panel, "Next",
+                Palette.Accent, Palette.TextOnAccent, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(GameOverButtonSpacing, 60f),
+                GameOverButtonSize);
 
             SetReferences(hud,
                 ("scoreText", scoreValue), ("targetText", targetText), ("movesText", movesValue), ("progressFill", progressFill),
                 ("scoreGoalIcon", art.StarIcon), ("blockerGoalIcon", art.Blocker),
-                ("restartButton", restartButton), ("seedText", seedText), ("levelText", levelText),
-                ("previousLevelButton", previousLevelButton), ("nextLevelButton", nextLevelButton),
+                ("restartButton", restartButton), ("seedText", seedText), ("levelText", levelText), ("levelsButton", levelsButton),
                 ("gameOverPanel", overlay.gameObject), ("gameOverTitle", gameOverTitle), ("gameOverScore", gameOverScore),
-                ("playAgainButton", playAgainButton), ("gameOverNextButton", gameOverNextButton));
+                ("gameOverNewBest", gameOverNewBest), ("playAgainButton", playAgainButton), ("gameOverNextButton", gameOverNextButton),
+                ("gameOverLevelsButton", gameOverLevelsButton));
             SetGoalChips(hud, goalChips);
             var hudObject = new SerializedObject(hud);
-            hudObject.FindProperty("gameOverButtonSpread").floatValue = GameOverButtonSpread;
+            hudObject.FindProperty("gameOverButtonSpacing").floatValue = GameOverButtonSpacing;
+            hudObject.FindProperty("starEarnedColor").colorValue = Color.white;
+            hudObject.FindProperty("starMissingColor").colorValue = Palette.StarMissing;
+            SetObjectArray(hudObject.FindProperty("gameOverStars"), gameOverStars);
             hudObject.ApplyModifiedPropertiesWithoutUndo();
 
             overlay.gameObject.SetActive(false);
             return hud;
+        }
+
+        /// <summary>Full-screen level selection: title, total stars and a scrolling grid of level buttons built at runtime from a template.</summary>
+        private static LevelSelectView BuildLevelSelect(Transform canvas, GeneratedArt art)
+        {
+            RectTransform panel = CreateRect("LevelSelectPanel", canvas, Vector2.zero, Vector2.one);
+            UnityEngine.UI.Image panelImage = AddImage(panel, null, Palette.Background);
+            panelImage.raycastTarget = true; // blocks the board and HUD underneath
+            var view = panel.gameObject.AddComponent<LevelSelectView>();
+
+            RectTransform safeArea = CreateRect("SafeArea", panel, Vector2.zero, Vector2.one);
+            safeArea.gameObject.AddComponent<SafeAreaFitter>();
+
+            RectTransform header = CreateRect("Header", safeArea, new Vector2(0f, 1f), Vector2.one, new Vector2(0.5f, 1f),
+                new Vector2(0f, -40f), new Vector2(-80f, 300f));
+            CreateText("Title", header, "JewelForge", TypeScale.Display, Palette.Accent, TextAlignmentOptions.Center, true,
+                new Vector2(0f, 0.5f), Vector2.one);
+            CreateText("Subtitle", header, "Select a level", TypeScale.Body, Palette.TextSecondary, TextAlignmentOptions.Center, false,
+                new Vector2(0f, 0.25f), new Vector2(1f, 0.5f));
+            RectTransform starIcon = CreateRect("TotalStarsIcon", header, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(1f, 0f),
+                new Vector2(-12f, 0f), new Vector2(64f, 64f));
+            UnityEngine.UI.Image starImage = AddImage(starIcon, art.StarIcon, Color.white);
+            starImage.type = UnityEngine.UI.Image.Type.Simple;
+            starImage.preserveAspect = true;
+            TMP_Text totalStars = CreateText("TotalStars", header, "0 / 45", TypeScale.Body, Palette.TextPrimary, TextAlignmentOptions.Left,
+                true, new Vector2(0.5f, 0f), new Vector2(1f, 0.25f));
+
+            // Scrolling grid: ScrollRect > Viewport (masked) > Content (grid, grows with its buttons).
+            RectTransform scroll = CreateRect("LevelScroll", safeArea, Vector2.zero, Vector2.one);
+            SetOffsets(scroll, 40f, 40f, 40f, 380f);
+            var scrollRect = scroll.gameObject.AddComponent<UnityEngine.UI.ScrollRect>();
+            RectTransform viewport = CreateRect("Viewport", scroll, Vector2.zero, Vector2.one);
+            viewport.gameObject.AddComponent<UnityEngine.UI.RectMask2D>();
+            UnityEngine.UI.Image viewportImage = AddImage(viewport, null, Color.clear);
+            viewportImage.raycastTarget = true; // lets drags anywhere in the grid scroll it
+            RectTransform content = CreateRect("Content", viewport, new Vector2(0f, 1f), Vector2.one, new Vector2(0.5f, 1f),
+                Vector2.zero, Vector2.zero);
+            var grid = content.gameObject.AddComponent<UnityEngine.UI.GridLayoutGroup>();
+            grid.cellSize = LevelButtonSize;
+            grid.spacing = new Vector2(30f, 30f);
+            grid.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount;
+            grid.constraintCount = LevelSelectColumns;
+            grid.childAlignment = TextAnchor.UpperCenter;
+            grid.padding = new RectOffset(0, 0, 10, 10);
+            var fitter = content.gameObject.AddComponent<UnityEngine.UI.ContentSizeFitter>();
+            fitter.verticalFit = UnityEngine.UI.ContentSizeFitter.FitMode.PreferredSize;
+            scrollRect.viewport = viewport;
+            scrollRect.content = content;
+            scrollRect.horizontal = false;
+            scrollRect.movementType = UnityEngine.UI.ScrollRect.MovementType.Clamped;
+
+            LevelButtonView template = BuildLevelButtonTemplate(content, art);
+            SetReferences(view, ("root", panel.gameObject), ("buttonTemplate", template), ("buttonContainer", content),
+                ("totalStarsText", totalStars));
+            template.gameObject.SetActive(false);
+            return view;
+        }
+
+        private static LevelButtonView BuildLevelButtonTemplate(Transform parent, GeneratedArt art)
+        {
+            RectTransform rect = CreateRect("LevelButtonTemplate", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f), Vector2.zero, LevelButtonSize);
+            UnityEngine.UI.Image background = AddImage(rect, art.Panel, Palette.PanelMid);
+            background.raycastTarget = true;
+            var button = rect.gameObject.AddComponent<UnityEngine.UI.Button>();
+            button.targetGraphic = background;
+            UnityEngine.UI.ColorBlock colors = button.colors;
+            colors.highlightedColor = new Color(0.9f, 0.9f, 0.9f, 1f);
+            colors.pressedColor = new Color(0.72f, 0.72f, 0.72f, 1f);
+            colors.disabledColor = Color.white; // locked buttons are tinted through the background colour instead
+            button.colors = colors;
+
+            TMP_Text number = CreateText("Number", rect, "1", TypeScale.Display, Palette.TextPrimary, TextAlignmentOptions.Center, true,
+                new Vector2(0f, 0.52f), new Vector2(1f, 0.96f));
+            TMP_Text levelName = CreateText("Name", rect, "Level", TypeScale.Caption, Palette.TextSecondary, TextAlignmentOptions.Center,
+                false, new Vector2(0f, 0.38f), new Vector2(1f, 0.54f));
+            levelName.enableAutoSizing = true;
+            levelName.fontSizeMin = TypeScale.Caption * 0.6f;
+            levelName.fontSizeMax = TypeScale.Caption;
+            levelName.margin = new Vector4(12f, 0f, 12f, 0f);
+            UnityEngine.UI.Image[] stars = CreateStarRow("Stars", rect, art.StarIcon, new Vector2(0.5f, 0.26f), 64f, 76f);
+            TMP_Text detail = CreateText("Best", rect, string.Empty, TypeScale.Caption * 0.75f, Palette.TextSecondary,
+                TextAlignmentOptions.Center, false, new Vector2(0f, 0.02f), new Vector2(1f, 0.16f));
+
+            var view = rect.gameObject.AddComponent<LevelButtonView>();
+            SetReferences(view, ("button", button), ("background", background), ("numberText", number), ("nameText", levelName),
+                ("detailText", detail));
+            var serialized = new SerializedObject(view);
+            SetObjectArray(serialized.FindProperty("stars"), stars);
+            serialized.FindProperty("unlockedColor").colorValue = Palette.PanelMid;
+            serialized.FindProperty("lockedColor").colorValue = Palette.PanelDark;
+            serialized.FindProperty("starEarnedColor").colorValue = Color.white;
+            serialized.FindProperty("starMissingColor").colorValue = Palette.StarMissing;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            return view;
+        }
+
+        /// <summary>Three star images centred on <paramref name="anchor"/>.</summary>
+        private static UnityEngine.UI.Image[] CreateStarRow(string name, Transform parent, Sprite star, Vector2 anchor, float size, float spacing)
+        {
+            RectTransform row = CreateRect(name, parent, anchor, anchor, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(spacing * 3f, size));
+            var images = new UnityEngine.UI.Image[StarThresholds.MaxStars];
+            for (int i = 0; i < images.Length; i++)
+            {
+                RectTransform rect = CreateRect($"Star{i}", row, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    new Vector2((i - 1) * spacing, 0f), new Vector2(size, size));
+                images[i] = AddImage(rect, star, Palette.StarMissing);
+                images[i].type = UnityEngine.UI.Image.Type.Simple;
+                images[i].preserveAspect = true;
+            }
+
+            return images;
+        }
+
+        private static void SetObjectArray(SerializedProperty array, Object[] values)
+        {
+            array.arraySize = values.Length;
+            for (int i = 0; i < values.Length; i++) array.GetArrayElementAtIndex(i).objectReferenceValue = values[i];
         }
 
         private static void SetGoalChips(HudView hud, HudView.GoalChip[] chips)

@@ -1,0 +1,42 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 806e193098995b748a234deb181870b1, type: 3}
+  m_Name: Level10_Checkerboard
+  m_EditorClassIdentifier: JewelForge.Gameplay::JewelForge.Gameplay.LevelConfig
+  levelId: Level10_Checkerboard
+  displayName: Checkerboard
+  width: 9
+  height: 9
+  tileTypeCount: 5
+  useFixedSeed: 0
+  fixedSeed: 1
+  moveLimit: 27
+  goals:
+  - kind: 2
+    amount: 0
+    tileType: 0
+  - kind: 0
+    amount: 3500
+    tileType: 0
+  twoStarScore: 10750
+  threeStarScore: 14400
+  blockerRows:
+  - 1.1.1.1.1
+  - .2.2.2.2.
+  - 1.1.1.1.1
+  - .2.2.2.2.
+  - 1.1.1.1.1
+  - .2.2.2.2.
+  - 1.1.1.1.1
+  - .2.2.2.2.
+  - 1.1.1.1.1
+  tileRows: []

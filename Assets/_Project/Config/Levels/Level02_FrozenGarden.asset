@@ -12,7 +12,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 806e193098995b748a234deb181870b1, type: 3}
   m_Name: Level02_FrozenGarden
   m_EditorClassIdentifier: JewelForge.Gameplay::JewelForge.Gameplay.LevelConfig
+  levelId: Level02_FrozenGarden
   displayName: Frozen Garden
+  width: 8
+  height: 8
+  tileTypeCount: 6
+  useFixedSeed: 0
+  fixedSeed: 1
   moveLimit: 30
   goals:
   - kind: 2
@@ -21,6 +27,8 @@ MonoBehaviour:
   - kind: 0
     amount: 1500
     tileType: 0
+  twoStarScore: 3850
+  threeStarScore: 4950
   blockerRows:
   - ........
   - ........
@@ -30,3 +38,4 @@ MonoBehaviour:
   - ..1111..
   - ........
   - ........
+  tileRows: []

@@ -17,6 +17,7 @@ namespace JewelForge.Gameplay.Tests
         private const string SceneName = "Game";
         private const float TestTimeScale = 8f;
         private const float PlaybackTimeoutSeconds = 20f;
+        private const int BootSeed = 2026;
 
         private GameController _controller;
         private float _previousTimeScale;
@@ -28,10 +29,13 @@ namespace JewelForge.Gameplay.Tests
             Time.timeScale = TestTimeScale;
 
             yield return SceneManager.LoadSceneAsync(SceneName, LoadSceneMode.Single);
-            yield return null; // let Start() run
-
             _controller = Object.FindAnyObjectByType<GameController>();
             Assert.IsNotNull(_controller, "Game scene must contain a GameController.");
+
+            // Before Start(): tests never read or write the player's real save file.
+            _controller.SetProgressStore(new MemoryProgressStore());
+            yield return null; // let Start() run (it opens the level selection)
+            Assert.IsTrue(_controller.LoadLevel(0, BootSeed));
         }
 
         [TearDown]
@@ -160,8 +164,10 @@ namespace JewelForge.Gameplay.Tests
             Assert.IsTrue(_controller.Hud.IsGameOverVisible);
             Assert.AreEqual(SwapOutcome.InputLocked, _controller.RequestSwap(new GridPosition(0, 0), new GridPosition(1, 0)).Outcome);
 
-            _controller.RestartGame();
+            _controller.Hud.RetryButton.onClick.Invoke();
             Assert.AreEqual(GameState.Idle, session.State);
+            Assert.AreEqual(0, _controller.LevelIndex, "Retry replays the same level");
+            Assert.AreEqual(session.Settings.MoveLimit, session.MovesRemaining);
             Assert.IsFalse(_controller.Hud.IsGameOverVisible);
         }
 
@@ -258,36 +264,24 @@ namespace JewelForge.Gameplay.Tests
         }
 
         [Test]
-        public void LevelNavigation_SwitchesLevels_AndUpdatesHud()
-        {
-            Assert.AreEqual(0, _controller.LevelIndex);
-            Assert.GreaterOrEqual(_controller.Config.LevelCount, 3, "Phase 2 ships three sample levels");
-
-            _controller.LoadNextLevel();
-
-            Assert.AreEqual(1, _controller.LevelIndex);
-            Assert.AreEqual(GameState.Idle, _controller.Session.State);
-            Assert.AreEqual(_controller.Config.GetLevel(1).MoveLimit, _controller.Session.MovesRemaining);
-            StringAssert.Contains($"Level 2/{_controller.Config.LevelCount}", _controller.Hud.LevelLabel);
-            AssertViewsMatchBoard();
-
-            _controller.LoadPreviousLevel();
-            Assert.AreEqual(0, _controller.LevelIndex);
-        }
-
-        [Test]
-        public void GameOverAfterWin_OffersTheNextLevel_ButNotOnTheLastOne()
+        public void GameOverAfterWin_ShowsStars_AndOffersTheNextLevel_ButNotOnTheLastOne()
         {
             HudView hud = _controller.Hud;
             hud.SetLevel(0, 3, "First");
-            hud.ShowGameOver(true, 100);
+            hud.ShowGameOver(true, 100, 2, true);
             Assert.IsTrue(hud.IsNextLevelOfferedOnGameOver);
+            Assert.AreEqual(2, hud.ShownStars);
+            Assert.IsTrue(hud.IsNewBestShown);
 
-            hud.ShowGameOver(false, 100);
+            hud.ShowGameOver(false, 100, 0, false);
             Assert.IsFalse(hud.IsNextLevelOfferedOnGameOver, "no next level after a loss");
+            Assert.AreEqual(0, hud.ShownStars);
+            Assert.IsFalse(hud.IsNewBestShown);
+            Assert.IsTrue(hud.RetryButton.gameObject.activeInHierarchy);
+            Assert.IsTrue(hud.GameOverLevelsButton.gameObject.activeInHierarchy);
 
             hud.SetLevel(2, 3, "Last");
-            hud.ShowGameOver(true, 100);
+            hud.ShowGameOver(true, 100, 3, false);
             Assert.IsFalse(hud.IsNextLevelOfferedOnGameOver, "the last level has no next one");
             hud.HideGameOver();
         }

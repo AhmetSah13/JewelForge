@@ -2,8 +2,8 @@
 
 _Last updated: 2026-12-13_
 
-**Current phase:** Phase 2 — Special Tiles, Combos & Game Mechanics — **complete**.
-**Next:** Phase 3 — Level Editor & Level Progression (not started).
+**Current phase:** Phase 3 — Level Editor & Level Progression — **complete**.
+**Next:** Phase 4 — UI, Animations, VFX, Audio & Game Economy (not started).
 
 ## Environment
 
@@ -16,6 +16,109 @@ _Last updated: 2026-12-13_
 | Active input handling | Input System package only |
 | Colour space | Linear |
 | Version control | Local Git repository with Git LFS (no remote yet) |
+
+## Phase 3 deliverables
+
+| Area | Status |
+|---|---|
+| Per-level board size (3-12), gem types (3-6), optional fixed seed, star thresholds and a stable progress id | Done |
+| Starting gems painted per cell (`tileRows`); the generator places them first and fills the rest without matches | Done |
+| Level Editor window: level list (new, duplicate with a new id, reorder, remove from play order), all settings, goals, paintable board (gems, random, blocker 1-3, erase), generated-board preview per seed, Undo | Done |
+| Validation: exact checks and clearly labelled sampled (statistical) checks; "Validate all levels" | Done |
+| Difficulty analysis: hint and random policies, win rates, goal completion, difficulty label, suggested stars | Done |
+| Fifteen levels (the three Phase 2 levels unchanged plus twelve new ones) | Done |
+| Level selection screen in the Game scene: unlocks, stars, best scores, total stars | Done |
+| Sequential unlocks, 1-3 stars from score thresholds, best score and stars kept per level | Done |
+| JSON progress (`persistentDataPath/progress.json`): missing file = new player, unreadable file moved to `.corrupt`, values sanitised, save via temporary file | Done |
+| Game-over card with stars, "New best", Levels / Retry / Next; Restart and Levels in the bottom bar (the free `<` `>` level arrows were removed) | Done |
+| Content builder keeps designer data: existing levels only get unset values (id, stars), new samples are appended, editor-made levels are untouched | Done |
+| EditMode + PlayMode tests, real Play Mode verification, documentation | Done |
+
+Out of scope on purpose (not scheduled): board masks, new blocker types, special gems as starting tiles.
+
+### Validation: what is exact and what is not
+
+| Check | Kind |
+|---|---|
+| Layout shape and characters, gem types in play, blocker layers, goals that need blockers, star threshold order | Exact (the level cannot load otherwise) |
+| Starting gems that already form a match | Exact |
+| Level id missing or used twice in the config | Exact |
+| A fixed seed that cannot produce a starting board with a valid move | Exact (that one board is generated) |
+| Duplicate goals, stars not set or below the score goal | Exact (warnings) |
+| Random seeds that cannot produce a playable board | **Statistical**: 30 sampled seeds; passing is no guarantee |
+| A goal never reached / no game won in simulation | **Statistical** warning: may be unreachable, not proven |
+
+No check proves that a level is solvable; the simulated policies are not real players.
+
+## Levels
+
+Win rates from 300 seeds per policy on the shipped assets (`BalanceShipped` scratch script,
+not committed). "Hint" always plays the suggested move: greedy, it prefers specials but never
+plans ahead. The rates rank levels against each other; they are **not** expected real-player win
+rates, and difficulty labels are relative to that policy (a deliberate player should do better).
+
+| Level | Board, gem types | Moves | Goals | Random policy | Hint policy | Label | Stars (2 / 3) |
+|---|---|---|---|---|---|---|---|
+| 1 First Sparks | 8x8, 6 | 20 | 1,500 points, 15 Ember | 46% | 92% | Easy | 1,750 / 2,250 |
+| 2 Frozen Garden | 8x8, 6 | 30 | clear 20 ice, 1,500 points | 31% | 57% | Hard | 3,850 / 4,950 |
+| 3 Crystal Vault | 8x8, 6 | 30 | clear 16 ice, 18 Tide, 2,500 points | 24% | 57% | Hard | 3,750 / 4,950 |
+| 4 Amber Steps | 8x8, 6 | 21 | 25 Amber, 2,000 points | 10% | 55% | Hard | 2,500 / 3,100 |
+| 5 Narrow Pass | 7x9, 5 | 20 | clear 14 ice (bottom rows), 25 Leaf | 5% | 55% | Hard | 4,100 / 6,250 |
+| 6 Mosaic | 8x8, 6 | 20 | 30 Ember, 30 Tide (checker of starting gems) | 11% | 52% | Hard | 2,950 / 3,650 |
+| 7 Deep Freeze | 8x8, 6 | 35 | clear 22 ice (bottom), 2,500 points | 2% | 44% | Hard | 4,300 / 5,700 |
+| 8 Twin Towers | 9x9, 6 | 34 | clear 18 ice (two columns), 20 Orchid | 4% | 39% | Very hard | 5,450 / 7,100 |
+| 9 Ember Core | 8x8, 6 | 27 | clear 16 ice (3-layer core), 24 Ember, 3,000 points | 12% | 43% | Hard | 3,650 / 4,750 |
+| 10 Checkerboard | 9x9, 5 | 27 | clear 41 ice (checker), 3,500 points | 1% | 38% | Very hard | 10,750 / 14,400 |
+| 11 Tide Locks | 8x8, 6 | 24 | clear 12 ice, 25 Tide | 7% | 34% | Very hard | 3,600 / 4,650 |
+| 12 Glacier Wall | 9x8, 6 | 30 | clear 24 ice (layered wall), 4,000 points | 3% | 34% | Very hard | 4,950 / 6,100 |
+| 13 Prism Field | 7x7, 6 | 20 | 22 Leaf, 22 Orchid, 2,200 points | 4% | 29% | Very hard | 2,400 / 2,750 |
+| 14 Frozen Forge | 9x9, 6 | 34 | clear 17 ice (layered centre, 35 layers), 25 Frost, 4,500 points | 1% | 27% | Very hard | 6,700 / 8,750 |
+| 15 Heart of the Forge | 9x9, 6 | 37 | clear 24 ice (layered ring), 30 Ember, 5,000 points | 1% | 20% | Very hard | 7,400 / 9,050 |
+
+Moves and layouts of levels 4-15 were tuned in four simulation rounds (150 seeds each) towards a
+falling hint-policy curve; small local bumps (level 9 vs 8) are within the sampling noise of ±5-6
+points. Star thresholds are the hint policy's median and 85th-percentile winning scores, rounded up
+to 50. Levels 1-3 keep their Phase 2 values; only their star thresholds and ids were added.
+
+## Phase 3 verification (2026-12-13)
+
+| Check | Result |
+|---|---|
+| Script compilation and Console | Succeeded, 0 errors. Console: 0 errors; the only warnings are the expected "damaged save set aside" messages from the store tests (temporary folders) |
+| EditMode tests (`JewelForge.Tests.EditMode`) | **252 / 252 passed** (96 from Phases 1-2 + 156 new test cases, re-run on the final code; parameterised tests count each case: 60 generation seeds, 40 old-vs-new generator seeds, 15 shipped levels, 5 damaged save files) |
+| PlayMode tests (`JewelForge.Tests.PlayMode`) | **18 / 18 passed** (13 from Phases 1-2, two of them updated for the new flow; 5 new) |
+| Content builder | Rebuilt after setting level 1's move limit to 77 and adding an editor-made level at position 4: both kept (value, position, id), twelve new levels appended, existing levels only gained the new fields with their previous values; then restored |
+| Level Editor (driven through its own code paths) | New level created, starting gems and 2- and 3-layer blockers painted, goals set, validation reported "stars not set", analysis (100 games per policy) suggested stars which were applied, validation then clean, assets saved and re-read from disk, duplicate got a new id and copied the layouts; the test levels were removed afterwards. Layout and preview screenshots reviewed |
+| Play Mode, real scene and real save file | Started with no save: level selection showed only level 1 unlocked, 0/45 stars. Level 1 played from its button with hinted moves at normal speed: won in 11 moves (1,530 points, 1 star, "New best", Next offered), 0 view/model mismatches, `progress.json` written. Retry restarted level 1 (20 moves, score 0); Levels showed levels 1-2 unlocked; level 2 started from its button (8x8, 20 ice); a locked level 3 click was ignored. After leaving and re-entering Play Mode the selection loaded level 2 unlocked, 1 star and "Best 1,530" on level 1. The save file created by this check was deleted afterwards |
+| Damaged save at boot | Covered by a PlayMode test with a real `JsonProgressStore` (file moved to `.corrupt`, game starts fresh) |
+| Platform builds | Not repeated in this phase (as agreed) |
+
+## Known limitations
+
+- Placeholder art is generated procedurally; no audio or particle effects yet (Phase 4).
+- The HUD is portrait-first; in landscape the bars take a large share of the screen height.
+- Android and Web builds were not produced (planned for Phase 5); the Windows build was last
+  verified in Phase 1 and was not rebuilt in Phases 2 and 3.
+- On-device touch input has not been tested; touch goes through the same `<Pointer>` bindings
+  as the mouse, which were exercised in the Editor.
+- Simulated win rates and difficulty labels come from scripted policies (random and greedy hint);
+  they rank levels but are not real-player win rates, and no check proves a level solvable.
+  Levels 2-15 are labelled Hard or Very hard *for the greedy policy*; play-testing with people
+  has not been done.
+- Only wins are saved; a loss records nothing (no attempt counter or best score for lost games).
+- The save file is a plain JSON file on the device: it is not protected against editing (values
+  are only sanitised). Cloud save and multiple profiles are not supported.
+- Safe saves use `File.Replace`; this was verified only on Windows (Editor). Other platforms,
+  especially Web, need checking with their builds in Phase 5.
+- Level selection uses the generated placeholder look (stars, panels); locked levels show "Locked"
+  text rather than a lock icon (art is Phase 4).
+- Blockers are overlay-type (ice) only and boards are rectangular; board masks, new blocker types
+  and special gems as starting tiles were left out on purpose.
+- The HUD's goal counters and score update when a swap is resolved by the domain, so they can
+  run slightly ahead of the board animation (the score counter rolls up to soften this).
+- A single rocket or bomb cannot be fired by swapping it with a plain gem; it needs a match
+  (or another special) — a deliberate rule choice, documented in ARCHITECTURE.md.
+- Goals are capped at three chips in the HUD; the domain supports more.
 
 ## Phase 2 deliverables
 
@@ -67,23 +170,6 @@ taking the hint (`BalanceLevels` scratch script, not committed).
 The random policy mirrors the Phase 1 calibration (about 40% wins for the default level), and
 difficulty rises from level 1 to 3. A deliberate player, who also aims specials at blockers,
 should beat the hint policy.
-
-## Known limitations
-
-- Placeholder art is generated procedurally; no audio or particle effects yet (Phase 4).
-- The HUD is portrait-first; in landscape the bars take a large share of the screen height.
-- Android and Web builds were not produced (planned for Phase 5); the Windows build was last
-  verified in Phase 1 and was not rebuilt in Phase 2.
-- On-device touch input has not been tested; touch goes through the same `<Pointer>` bindings
-  as the mouse, which were exercised in the Editor.
-- Levels can be switched freely from the HUD; there is no unlock flow or saved progress (Phase 3).
-- The HUD's goal counters and score update when a swap is resolved by the domain, so they can
-  run slightly ahead of the board animation (the score counter rolls up to soften this).
-- A single rocket or bomb cannot be fired by swapping it with a plain gem; it needs a match
-  (or another special) — a deliberate rule choice, documented in ARCHITECTURE.md.
-- Blockers are overlay-type (ice): they never stop gravity. Blockers that occupy a cell and
-  block falling gems would need diagonal refill rules and are left for later phases.
-- Goals are capped at three chips in the HUD; the domain supports more.
 
 ## Phase 1 deliverables
 

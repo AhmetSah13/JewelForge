@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using JewelForge.Core;
 using UnityEngine;
 
@@ -7,7 +8,8 @@ namespace JewelForge.Gameplay
 {
     /// <summary>
     /// Composition root of the game scene. Creates the domain <see cref="GameSession"/> from
-    /// config and connects it to the view, input and HUD through events. It holds no rules.
+    /// config and connects it to the view, input, HUD, level selection and saved progress through
+    /// events. It holds no rules: unlocks, stars and best results come from the Core.
     /// </summary>
     public sealed class GameController : MonoBehaviour
     {
@@ -15,9 +17,12 @@ namespace JewelForge.Gameplay
         [SerializeField] private BoardView boardView;
         [SerializeField] private BoardInputHandler inputHandler;
         [SerializeField] private HudView hud;
+        [SerializeField] private LevelSelectView levelSelect;
         [SerializeField] private CameraFitter cameraFitter;
 
         private GameSession _session;
+        private IProgressStore _progressStore;
+        private PlayerProgress _progress = new PlayerProgress();
         private Coroutine _playback;
         private int _levelIndex;
         private float _idleTime;
@@ -28,13 +33,16 @@ namespace JewelForge.Gameplay
         public GameSession Session => _session;
         public BoardView BoardView => boardView;
         public HudView Hud => hud;
+        public LevelSelectView LevelSelect => levelSelect;
         public GameConfig Config => config;
+        public PlayerProgress Progress => _progress;
         public int LevelIndex => _levelIndex;
         public bool IsPlayingBack => _playback != null;
+        public bool IsLevelSelectVisible => levelSelect.IsVisible;
 
         private void Awake()
         {
-            if (config == null || boardView == null || inputHandler == null || hud == null)
+            if (config == null || boardView == null || inputHandler == null || hud == null || levelSelect == null)
             {
                 Debug.LogError($"{name}: GameController is missing references; the game cannot start.", this);
                 enabled = false;
@@ -61,17 +69,22 @@ namespace JewelForge.Gameplay
             inputHandler.SelectionChanged += OnSelectionChanged;
             hud.RestartRequested += RestartGame;
             hud.NextLevelRequested += LoadNextLevel;
-            hud.PreviousLevelRequested += LoadPreviousLevel;
+            hud.LevelsRequested += OnLevelsRequested;
+            levelSelect.LevelChosen += OnLevelChosen;
         }
 
         private void Start()
         {
-            if (_session != null) StartNewGame(config.NextSeed());
+            if (_session == null) return;
+
+            // Tests and tools may inject a store before Start; the game uses the default save file.
+            if (_progressStore == null) SetProgressStore(JsonProgressStore.CreateDefault());
+            ShowLevelSelect();
         }
 
         private void Update()
         {
-            if (_session == null || _session.State != GameState.Idle || boardView.IsHintVisible) return;
+            if (_session == null || _session.State != GameState.Idle || boardView.IsHintVisible || levelSelect.IsVisible) return;
 
             _idleTime += Time.deltaTime;
             if (_idleTime >= config.Animation.hintDelay) ShowHint();
@@ -90,7 +103,46 @@ namespace JewelForge.Gameplay
             inputHandler.SelectionChanged -= OnSelectionChanged;
             hud.RestartRequested -= RestartGame;
             hud.NextLevelRequested -= LoadNextLevel;
-            hud.PreviousLevelRequested -= LoadPreviousLevel;
+            hud.LevelsRequested -= OnLevelsRequested;
+            levelSelect.LevelChosen -= OnLevelChosen;
+        }
+
+        /// <summary>Switches where progress is loaded from and saved to, and reloads it (used by tests and tools).</summary>
+        public void SetProgressStore(IProgressStore store)
+        {
+            _progressStore = store ?? throw new ArgumentNullException(nameof(store));
+            _progress = _progressStore.Load();
+            if (levelSelect.IsVisible) ShowLevelSelect();
+        }
+
+        public bool IsLevelUnlocked(int levelIndex) => LevelProgression.IsUnlocked(config.GetLevelIds(), _progress, levelIndex);
+
+        /// <summary>Shows the level selection screen with current unlocks and records. Ignored while a swap is being played back.</summary>
+        public bool ShowLevelSelect()
+        {
+            if (_session == null || _session.State == GameState.Resolving) return false;
+
+            List<string> ids = config.GetLevelIds();
+            var entries = new List<LevelSelectEntry>(ids.Count);
+            for (int i = 0; i < ids.Count; i++)
+            {
+                LevelRecord record = _progress.GetRecord(ids[i]);
+                entries.Add(new LevelSelectEntry(i, config.GetLevel(i).DisplayName, LevelProgression.IsUnlocked(ids, _progress, i),
+                    record?.BestStars ?? 0, record?.BestScore ?? 0));
+            }
+
+            hud.HideGameOver();
+            boardView.HideHint();
+            levelSelect.Show(entries, _progress.TotalStars, ids.Count * StarThresholds.MaxStars);
+            UpdateInputLock();
+            return true;
+        }
+
+        /// <summary>Starts a level for the player: only unlocked levels can be played.</summary>
+        public bool PlayLevel(int levelIndex)
+        {
+            if (!IsLevelUnlocked(levelIndex)) return false;
+            return LoadLevel(levelIndex, config.NextSeed(levelIndex));
         }
 
         /// <summary>Restarts the current level with a specific seed. Ignored while a swap is being played back.</summary>
@@ -99,7 +151,10 @@ namespace JewelForge.Gameplay
             return LoadLevel(_levelIndex, seed);
         }
 
-        /// <summary>Starts a level by index with a specific seed. Ignored while a swap is being played back.</summary>
+        /// <summary>
+        /// Starts a level by index with a specific seed, without checking unlocks (tools, tests and
+        /// replays use it; the player goes through <see cref="PlayLevel"/>). Ignored while a swap is being played back.
+        /// </summary>
         public bool LoadLevel(int levelIndex, int seed)
         {
             if (_session == null || _session.State == GameState.Resolving) return false;
@@ -108,15 +163,15 @@ namespace JewelForge.Gameplay
             GameSessionSettings settings = levelIndex == _levelIndex ? _session.Settings : config.CreateSessionSettings(levelIndex);
             _levelIndex = levelIndex;
             hud.HideGameOver();
+            levelSelect.Hide();
             _session.StartNewGame(settings, seed);
             return true;
         }
 
-        public void RestartGame() => StartNewGame(config.NextSeed());
+        /// <summary>Restart in play or "Retry" after a game: same level, next seed.</summary>
+        public void RestartGame() => StartNewGame(config.NextSeed(_levelIndex));
 
-        public void LoadNextLevel() => LoadLevel(_levelIndex + 1, config.NextSeed());
-
-        public void LoadPreviousLevel() => LoadLevel(_levelIndex - 1, config.NextSeed());
+        public void LoadNextLevel() => PlayLevel(_levelIndex + 1);
 
         /// <summary>Shows the session's suggested move now (normally after an idle delay). Returns false when there is none.</summary>
         public bool ShowHint()
@@ -151,6 +206,10 @@ namespace JewelForge.Gameplay
             boardView.SetSelection(selection);
         }
 
+        private void OnLevelsRequested() => ShowLevelSelect();
+
+        private void OnLevelChosen(int levelIndex) => PlayLevel(levelIndex);
+
         private IEnumerator PlayBack(SwapResult result)
         {
             yield return boardView.PlaySwap(result);
@@ -171,13 +230,39 @@ namespace JewelForge.Gameplay
         private void OnStateChanged(GameState previous, GameState current)
         {
             _idleTime = 0f;
-            inputHandler.IsLocked = current != GameState.Idle;
+            UpdateInputLock();
             hud.SetRestartInteractable(current != GameState.Resolving);
 
-            if (current == GameState.Won || current == GameState.Lost)
+            if (current == GameState.Won)
             {
-                hud.ShowGameOver(current == GameState.Won, _session.Score);
+                int stars = _session.Stars;
+                bool improved = RecordWin(stars);
+                hud.ShowGameOver(true, _session.Score, stars, improved);
             }
+            else if (current == GameState.Lost)
+            {
+                hud.ShowGameOver(false, _session.Score, 0, false);
+            }
+        }
+
+        /// <summary>Saves the win; returns true when it improved the level's best stars or score.</summary>
+        private bool RecordWin(int stars)
+        {
+            string levelId = config.GetLevel(_levelIndex).LevelId;
+            if (string.IsNullOrWhiteSpace(levelId))
+            {
+                Debug.LogError($"{name}: level {_levelIndex + 1} has no id, so its result cannot be saved. Run the content builder or the Level Editor.", this);
+                return false;
+            }
+
+            bool improved = _progress.RecordWin(levelId, _session.Score, stars);
+            if (improved) _progressStore?.Save(_progress);
+            return improved;
+        }
+
+        private void UpdateInputLock()
+        {
+            inputHandler.IsLocked = _session.State != GameState.Idle || levelSelect.IsVisible;
         }
     }
 }

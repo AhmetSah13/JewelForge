@@ -2,7 +2,10 @@ using UnityEngine;
 
 namespace JewelForge.Gameplay
 {
-    /// <summary>Board dimensions, gem variety and seeding. Shared by every level that uses this layout.</summary>
+    /// <summary>
+    /// Default board size and gem variety for newly created levels (each level stores its own),
+    /// plus a debug seed that, when enabled, overrides every level's seed.
+    /// </summary>
     [CreateAssetMenu(menuName = "JewelForge/Board Config", fileName = "BoardConfig")]
     public sealed class BoardConfig : ScriptableObject
     {
@@ -12,7 +15,7 @@ namespace JewelForge.Gameplay
         [Tooltip("Number of distinct gem types in play. Must not exceed the tile theme's entries.")]
         [SerializeField, Range(3, 6)] private int tileTypeCount = 6;
 
-        [Tooltip("Use the fixed seed below for reproducible boards (debugging, demos). Otherwise a new seed is drawn per game.")]
+        [Tooltip("Debug: use the fixed seed below for every level (reproducible boards for demos). Otherwise each level's own seed setting applies.")]
         [SerializeField] private bool useFixedSeed;
         [SerializeField] private int fixedSeed = 12345;
 

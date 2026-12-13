@@ -59,10 +59,20 @@ namespace JewelForge.Core
         /// </summary>
         public Tile CreateRandomExcluding(int excludedA, int excludedB)
         {
+            return CreateRandomExcludingMask(TypeBit(excludedA) | TypeBit(excludedB));
+        }
+
+        /// <summary>
+        /// Creates a random tile whose type is not set in <paramref name="excludedTypes"/> (bit n = type n).
+        /// Candidates are taken in ascending type order, so for the same exclusions it draws exactly
+        /// like <see cref="CreateRandomExcluding(int, int)"/>.
+        /// </summary>
+        public Tile CreateRandomExcludingMask(long excludedTypes)
+        {
             int count = 0;
             for (int type = 0; type < TileTypeCount; type++)
             {
-                if (type != excludedA && type != excludedB)
+                if ((excludedTypes & TypeBit(type)) == 0)
                 {
                     _candidateBuffer[count++] = type;
                 }
@@ -75,5 +85,8 @@ namespace JewelForge.Core
 
             return Create(_candidateBuffer[_random.NextInt(count)]);
         }
+
+        /// <summary>Bit of a type in an exclusion mask; 0 for "none" (negative) or out-of-range types.</summary>
+        public static long TypeBit(int type) => type >= 0 && type < 64 ? 1L << type : 0L;
     }
 }

@@ -43,6 +43,9 @@ namespace JewelForge.Core
         public bool AcceptsInput => State == GameState.Idle;
         public bool IsGameOver => State == GameState.Won || State == GameState.Lost;
 
+        /// <summary>Stars earned by the finished game: 0 unless it was won, then 1-3 from <see cref="GameSessionSettings.Stars"/>.</summary>
+        public int Stars => Settings.Stars.Rate(State == GameState.Won, Score);
+
         /// <summary>Creates a fresh board from <paramref name="seed"/>. Not allowed while a swap is resolving.</summary>
         public void StartNewGame(int seed) => StartNewGame(Settings, seed);
 
@@ -58,7 +61,7 @@ namespace JewelForge.Core
             var factory = new TileFactory(settings.TileTypeCount, random);
             var generator = new BoardGenerator(factory);
             var shuffler = new BoardShuffler(random, generator);
-            Board board = generator.Create(settings.Width, settings.Height);
+            Board board = generator.Create(settings.Width, settings.Height, settings.InitialTiles);
             foreach (BlockerPlacement blocker in settings.Blockers)
             {
                 board.SetBlockerLayers(blocker.Position, blocker.Layers);

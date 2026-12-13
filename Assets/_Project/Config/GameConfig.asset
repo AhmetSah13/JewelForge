@@ -18,6 +18,18 @@ MonoBehaviour:
   - {fileID: 11400000, guid: d8dc68c40e9ef284e90b4d23b84d2f29, type: 2}
   - {fileID: 11400000, guid: d5ec94a639c4e9c479f8f46e8ee60c3b, type: 2}
   - {fileID: 11400000, guid: c25ed137e03a2dd42967b3e954f99232, type: 2}
+  - {fileID: 11400000, guid: 58a6b75024ec3a24989a9d0540e67166, type: 2}
+  - {fileID: 11400000, guid: f5375be70edaf8348a68f3120f2d1275, type: 2}
+  - {fileID: 11400000, guid: cb0742fd1fd6a9c4eab7a9d37bbea797, type: 2}
+  - {fileID: 11400000, guid: 1ab48e2acecebb441ac7df95e1168c4d, type: 2}
+  - {fileID: 11400000, guid: 31dbb245304ceca4da40b4f9399170f5, type: 2}
+  - {fileID: 11400000, guid: cb9e63b382fbdde4c8422f3f14d26e84, type: 2}
+  - {fileID: 11400000, guid: 6a9693ef41b5b3f4dba6ff2496cd5835, type: 2}
+  - {fileID: 11400000, guid: bc637623b2c0db9499725480d77a8f9c, type: 2}
+  - {fileID: 11400000, guid: 6585905876def81489e61de8ced7c434, type: 2}
+  - {fileID: 11400000, guid: c3ad697301a0df74c88faf092b4548df, type: 2}
+  - {fileID: 11400000, guid: d422d6f6dc7aad1498a842a52d1091a6, type: 2}
+  - {fileID: 11400000, guid: 55fc2040775a7ca4f8742d1c4dd683fc, type: 2}
   pointsPerTile: 10
   pointsPerBlockerLayer: 20
   pointsPerSpecialCreated: 30

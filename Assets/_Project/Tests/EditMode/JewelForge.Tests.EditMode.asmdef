@@ -5,7 +5,8 @@
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "JewelForge.Core",
-        "JewelForge.Gameplay"
+        "JewelForge.Gameplay",
+        "JewelForge.Editor"
     ],
     "includePlatforms": [
         "Editor"

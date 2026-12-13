@@ -42,17 +42,22 @@ namespace JewelForge.Gameplay
         [SerializeField] private UnityEngine.UI.Button restartButton;
         [SerializeField] private TMP_Text seedText;
         [SerializeField] private TMP_Text levelText;
-        [SerializeField] private UnityEngine.UI.Button previousLevelButton;
-        [SerializeField] private UnityEngine.UI.Button nextLevelButton;
+        [SerializeField] private UnityEngine.UI.Button levelsButton;
 
         [Header("Game over")]
         [SerializeField] private GameObject gameOverPanel;
         [SerializeField] private TMP_Text gameOverTitle;
         [SerializeField] private TMP_Text gameOverScore;
+        [Tooltip("Shown after a win that improved the level's best stars or score.")]
+        [SerializeField] private TMP_Text gameOverNewBest;
+        [SerializeField] private UnityEngine.UI.Image[] gameOverStars = Array.Empty<UnityEngine.UI.Image>();
+        [SerializeField] private Color starEarnedColor = Color.white;
+        [SerializeField] private Color starMissingColor = new Color(0.25f, 0.27f, 0.4f, 1f);
         [SerializeField] private UnityEngine.UI.Button playAgainButton;
         [SerializeField] private UnityEngine.UI.Button gameOverNextButton;
-        [Tooltip("Horizontal offset of the two game-over buttons when both are shown.")]
-        [SerializeField, Min(0f)] private float gameOverButtonSpread = 220f;
+        [SerializeField] private UnityEngine.UI.Button gameOverLevelsButton;
+        [Tooltip("Horizontal distance between the centres of neighbouring game-over buttons.")]
+        [SerializeField, Min(0f)] private float gameOverButtonSpacing = 290f;
 
         [Header("Feel")]
         [Tooltip("Seconds for the score counter to roll up to a new value.")]
@@ -64,17 +69,25 @@ namespace JewelForge.Gameplay
         private float _displayedScore;
         private float _rollSpeed;
         private bool _hasNextLevel;
-        private bool _hasPreviousLevel;
-        private bool _navigationInteractable = true;
 
+        /// <summary>Restart from the bottom bar or "Retry" on the game-over card.</summary>
         public event Action RestartRequested;
         public event Action NextLevelRequested;
-        public event Action PreviousLevelRequested;
+        /// <summary>Open the level selection screen.</summary>
+        public event Action LevelsRequested;
 
         public int DisplayedScore => Mathf.RoundToInt(_displayedScore);
         public bool IsGameOverVisible => gameOverPanel != null && gameOverPanel.activeSelf;
         public bool IsNextLevelOfferedOnGameOver => IsGameOverVisible && gameOverNextButton != null && gameOverNextButton.gameObject.activeSelf;
         public string LevelLabel => levelText != null ? levelText.text : string.Empty;
+
+        /// <summary>Stars lit on the game-over card (for tests and tools).</summary>
+        public int ShownStars { get; private set; }
+        public bool IsNewBestShown => IsGameOverVisible && gameOverNewBest != null && gameOverNewBest.gameObject.activeSelf;
+        public UnityEngine.UI.Button RetryButton => playAgainButton;
+        public UnityEngine.UI.Button GameOverNextButton => gameOverNextButton;
+        public UnityEngine.UI.Button GameOverLevelsButton => gameOverLevelsButton;
+        public UnityEngine.UI.Button LevelsButton => levelsButton;
 
         /// <summary>Text currently shown on each visible goal chip, in goal order (for tests and tools).</summary>
         public IReadOnlyList<string> GoalLabels
@@ -95,9 +108,9 @@ namespace JewelForge.Gameplay
         {
             AddListener(restartButton, OnRestartClicked);
             AddListener(playAgainButton, OnRestartClicked);
-            AddListener(nextLevelButton, OnNextClicked);
             AddListener(gameOverNextButton, OnNextClicked);
-            AddListener(previousLevelButton, OnPreviousClicked);
+            AddListener(levelsButton, OnLevelsClicked);
+            AddListener(gameOverLevelsButton, OnLevelsClicked);
             HideGameOver();
         }
 
@@ -105,9 +118,9 @@ namespace JewelForge.Gameplay
         {
             RemoveListener(restartButton, OnRestartClicked);
             RemoveListener(playAgainButton, OnRestartClicked);
-            RemoveListener(nextLevelButton, OnNextClicked);
             RemoveListener(gameOverNextButton, OnNextClicked);
-            RemoveListener(previousLevelButton, OnPreviousClicked);
+            RemoveListener(levelsButton, OnLevelsClicked);
+            RemoveListener(gameOverLevelsButton, OnLevelsClicked);
         }
 
         private void Update()
@@ -157,9 +170,7 @@ namespace JewelForge.Gameplay
                 levelText.text = $"Level {index + 1}/{count}  {displayName}";
             }
 
-            _hasPreviousLevel = index > 0;
             _hasNextLevel = index < count - 1;
-            RefreshNavigation();
         }
 
         /// <summary>Shows each goal's remaining amount; the score goal also drives the progress bar.</summary>
@@ -199,28 +210,35 @@ namespace JewelForge.Gameplay
             RefreshScore();
         }
 
+        /// <summary>Restart and level-selection buttons are disabled while a swap is played back.</summary>
         public void SetRestartInteractable(bool interactable)
         {
             if (restartButton != null) restartButton.interactable = interactable;
-            _navigationInteractable = interactable;
-            RefreshNavigation();
+            if (levelsButton != null) levelsButton.interactable = interactable;
         }
 
-        public void ShowGameOver(bool won, int finalScore)
+        /// <param name="stars">Stars earned (0 for a loss).</param>
+        /// <param name="newBest">True when the win improved the level's saved best stars or score.</param>
+        public void ShowGameOver(bool won, int finalScore, int stars, bool newBest)
         {
             if (gameOverPanel == null) return;
 
             gameOverPanel.SetActive(true);
             if (gameOverTitle != null) gameOverTitle.text = won ? "Level Complete!" : "Out of Moves";
             if (gameOverScore != null) gameOverScore.text = "Score " + finalScore.ToString("N0", CultureInfo.InvariantCulture);
+            if (gameOverNewBest != null) gameOverNewBest.gameObject.SetActive(won && newBest);
+
+            ShownStars = won ? Mathf.Clamp(stars, 0, gameOverStars.Length) : 0;
+            for (int i = 0; i < gameOverStars.Length; i++)
+            {
+                if (gameOverStars[i] == null) continue;
+                gameOverStars[i].gameObject.SetActive(won);
+                gameOverStars[i].color = i < ShownStars ? starEarnedColor : starMissingColor;
+            }
 
             bool offerNext = won && _hasNextLevel && gameOverNextButton != null;
             if (gameOverNextButton != null) gameOverNextButton.gameObject.SetActive(offerNext);
-            if (playAgainButton != null)
-            {
-                var rect = (RectTransform)playAgainButton.transform;
-                rect.anchoredPosition = new Vector2(offerNext ? -gameOverButtonSpread : 0f, rect.anchoredPosition.y);
-            }
+            LayOutGameOverButtons();
         }
 
         public void HideGameOver()
@@ -251,15 +269,25 @@ namespace JewelForge.Gameplay
             }
         }
 
-        private void RefreshNavigation()
+        /// <summary>Centres the visible game-over buttons (Levels, Retry, Next) on one row.</summary>
+        private void LayOutGameOverButtons()
         {
-            if (previousLevelButton != null) previousLevelButton.interactable = _navigationInteractable && _hasPreviousLevel;
-            if (nextLevelButton != null) nextLevelButton.interactable = _navigationInteractable && _hasNextLevel;
+            var visible = new List<RectTransform>(3);
+            foreach (UnityEngine.UI.Button button in new[] { gameOverLevelsButton, playAgainButton, gameOverNextButton })
+            {
+                if (button != null && button.gameObject.activeSelf) visible.Add((RectTransform)button.transform);
+            }
+
+            float start = -0.5f * (visible.Count - 1) * gameOverButtonSpacing;
+            for (int i = 0; i < visible.Count; i++)
+            {
+                visible[i].anchoredPosition = new Vector2(start + i * gameOverButtonSpacing, visible[i].anchoredPosition.y);
+            }
         }
 
         private void OnRestartClicked() => RestartRequested?.Invoke();
         private void OnNextClicked() => NextLevelRequested?.Invoke();
-        private void OnPreviousClicked() => PreviousLevelRequested?.Invoke();
+        private void OnLevelsClicked() => LevelsRequested?.Invoke();
 
         private static void AddListener(UnityEngine.UI.Button button, UnityEngine.Events.UnityAction action)
         {

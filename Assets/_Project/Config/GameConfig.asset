@@ -14,9 +14,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: JewelForge.Gameplay::JewelForge.Gameplay.GameConfig
   board: {fileID: 11400000, guid: 252d905a52e12824e9edce82a910267c, type: 2}
   tileTheme: {fileID: 11400000, guid: e9f40ae179d0030418730fda43fe1911, type: 2}
-  moveLimit: 20
-  targetScore: 1500
+  levels:
+  - {fileID: 11400000, guid: d8dc68c40e9ef284e90b4d23b84d2f29, type: 2}
+  - {fileID: 11400000, guid: d5ec94a639c4e9c479f8f46e8ee60c3b, type: 2}
+  - {fileID: 11400000, guid: c25ed137e03a2dd42967b3e954f99232, type: 2}
   pointsPerTile: 10
+  pointsPerBlockerLayer: 20
+  pointsPerSpecialCreated: 30
   animationSettings:
     swapDuration: 0.16
     clearDuration: 0.2
@@ -25,3 +29,9 @@ MonoBehaviour:
     shuffleDuration: 0.45
     cascadePause: 0.04
     selectedScale: 1.12
+    activationFlashDuration: 0.22
+    activationSweepPerCell: 0.025
+    specialSpawnDuration: 0.18
+    hintDelay: 5
+    hintPulseFrequency: 1.6
+    hintPulseAmplitude: 0.1

@@ -36,6 +36,18 @@ namespace JewelForge.Core
             return new Tile(_nextId++, type);
         }
 
+        /// <summary>Creates a special tile. The type is ignored for the colourless <see cref="SpecialKind.ColorBomb"/>.</summary>
+        public Tile CreateSpecial(int type, SpecialKind special)
+        {
+            if (special == SpecialKind.ColorBomb) return new Tile(_nextId++, Tile.NoType, special);
+            if (type < 0 || type >= TileTypeCount)
+            {
+                throw new ArgumentOutOfRangeException(nameof(type), type, $"Type must be in [0, {TileTypeCount}).");
+            }
+
+            return new Tile(_nextId++, type, special);
+        }
+
         public Tile CreateRandom()
         {
             return Create(_random.NextInt(TileTypeCount));

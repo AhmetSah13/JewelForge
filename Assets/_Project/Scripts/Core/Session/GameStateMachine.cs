@@ -12,9 +12,9 @@ namespace JewelForge.Core
         Idle,
         /// <summary>A swap is being played back; input is locked.</summary>
         Resolving,
-        /// <summary>The target score was reached.</summary>
+        /// <summary>Every goal of the level was completed.</summary>
         Won,
-        /// <summary>Moves ran out before the target score was reached.</summary>
+        /// <summary>Moves ran out before every goal was completed.</summary>
         Lost
     }
 

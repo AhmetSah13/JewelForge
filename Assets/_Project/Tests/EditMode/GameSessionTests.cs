@@ -24,7 +24,7 @@ namespace JewelForge.Core.Tests
             foreach (GridPosition position in board.AllPositions())
             {
                 GridPosition right = position + GridPosition.Right;
-                if (board.Contains(right) && !MoveFinder.IsMatchingSwap(board, position, right))
+                if (board.Contains(right) && !MoveFinder.IsValidSwap(board, position, right))
                 {
                     return new SwapMove(position, right);
                 }

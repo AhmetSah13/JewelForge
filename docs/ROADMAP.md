@@ -12,21 +12,23 @@ Each phase ends with passing tests, a clean Console and an updated
 - Playable prototype with generated art, animations, mouse/touch input and adaptive HUD
 - EditMode and PlayMode tests, Windows development build
 
-## Phase 2 — Special Tiles, Combos & Game Mechanics
+## Phase 2 — Special Tiles, Combos & Game Mechanics ✅
 
-- Match shapes beyond straight lines (L, T, 4 and 5 in a row) reported by the matcher
-- Special gems: line clearers (row/column), area bomb, colour bomb
-- Special + special combinations and chain activation inside cascades
-- Board blockers/obstacles (e.g. layered tiles, locked gems) as data, not hard-coded cases
-- Hint system on idle (reuse `MoveFinder`)
-- Extend `SwapResult` steps with activation events for the view
+- Match shapes beyond straight lines (L, T, 4 and 5 in a row), grouped from the matcher's runs
+- Special gems: rockets (row/column), bomb (area), colour bomb
+- Special + special combinations and chain activation inside a resolution step
+- Breakable, layered blockers as level data (ice, 1-3 layers)
+- Level goals (score, collect gems of a colour, clear blockers), several per level
+- `LevelConfig` assets with three sample levels and simple level navigation
+- Hint system on idle (ranks `MoveFinder` moves)
+- `SwapResult` steps extended with activations, blocker hits and created specials for the view
 
 ## Phase 3 — Level Editor & Level Progression
 
-- Level data asset (board mask/shape, goals, move limit, spawn rules, seed)
-- Goal types: score, collect N gems of a colour, clear obstacles
+- Extend level data: board mask/shape, per-level spawn rules and seed, more blocker types
 - Editor tool for authoring levels (likely Unity Graph Toolkit or a custom window)
-- Level map, unlock flow and local save of progress and stars
+- Level map, unlock flow and local save of progress and stars (Phase 2 lets players switch
+  levels freely)
 
 ## Phase 4 — UI, Animations, VFX, Audio & Game Economy
 

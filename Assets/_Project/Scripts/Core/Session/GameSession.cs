@@ -1,15 +1,17 @@
 using System;
+using System.Collections.Generic;
 
 namespace JewelForge.Core
 {
     /// <summary>
-    /// One play-through: owns the board, score and move budget, and drives the state machine.
-    /// The presentation layer talks to the game only through this class and its events.
+    /// One play-through of a level: owns the board, score, move budget and goals, and drives the
+    /// state machine. The presentation layer talks to the game only through this class and its events.
     /// </summary>
     public sealed class GameSession
     {
         private readonly GameStateMachine _stateMachine = new GameStateMachine();
         private Match3Engine _engine;
+        private GoalTracker _goals;
 
         public GameSession(GameSessionSettings settings)
         {
@@ -23,34 +25,52 @@ namespace JewelForge.Core
         public event Action<int> ScoreChanged;
         public event Action<int> MovesChanged;
 
+        /// <summary>Raised with the current progress of every goal when a game starts and after each successful swap.</summary>
+        public event Action<IReadOnlyList<GoalProgress>> GoalsChanged;
+
         /// <summary>Raised with (previous, current) on every state transition.</summary>
         public event Action<GameState, GameState> StateChanged;
 
-        public GameSessionSettings Settings { get; }
+        /// <summary>Rules of the current level; replaced by <see cref="StartNewGame(GameSessionSettings, int)"/>.</summary>
+        public GameSessionSettings Settings { get; private set; }
+
         public Board Board => _engine?.Board;
         public int Seed { get; private set; }
         public int Score { get; private set; }
         public int MovesRemaining { get; private set; }
+        public IReadOnlyList<GoalProgress> Goals => _goals?.Progress ?? Array.Empty<GoalProgress>();
         public GameState State => _stateMachine.Current;
         public bool AcceptsInput => State == GameState.Idle;
         public bool IsGameOver => State == GameState.Won || State == GameState.Lost;
 
         /// <summary>Creates a fresh board from <paramref name="seed"/>. Not allowed while a swap is resolving.</summary>
-        public void StartNewGame(int seed)
+        public void StartNewGame(int seed) => StartNewGame(Settings, seed);
+
+        /// <summary>Switches to another level's rules and starts it. Not allowed while a swap is resolving.</summary>
+        public void StartNewGame(GameSessionSettings settings, int seed)
         {
+            if (settings == null) throw new ArgumentNullException(nameof(settings));
             _stateMachine.TransitionTo(GameState.Initializing);
 
+            Settings = settings;
             Seed = seed;
             var random = new Pcg32Random(seed);
-            var factory = new TileFactory(Settings.TileTypeCount, random);
+            var factory = new TileFactory(settings.TileTypeCount, random);
             var generator = new BoardGenerator(factory);
             var shuffler = new BoardShuffler(random, generator);
-            Board board = generator.Create(Settings.Width, Settings.Height);
-            _engine = new Match3Engine(board, factory, shuffler, Settings.Scoring);
+            Board board = generator.Create(settings.Width, settings.Height);
+            foreach (BlockerPlacement blocker in settings.Blockers)
+            {
+                board.SetBlockerLayers(blocker.Position, blocker.Layers);
+            }
+
+            _engine = new Match3Engine(board, factory, shuffler, settings.Scoring);
+            _goals = new GoalTracker(settings.Goals, board.CountBlockers());
 
             SetScore(0);
-            SetMoves(Settings.MoveLimit);
+            SetMoves(settings.MoveLimit);
             GameStarted?.Invoke(this);
+            GoalsChanged?.Invoke(_goals.Progress);
 
             _stateMachine.TransitionTo(GameState.Idle);
         }
@@ -73,6 +93,8 @@ namespace JewelForge.Core
             {
                 SetMoves(MovesRemaining - 1);
                 SetScore(Score + result.ScoreGained);
+                _goals.Apply(result, Score);
+                GoalsChanged?.Invoke(_goals.Progress);
             }
 
             if (result.RequiresPlayback)
@@ -83,6 +105,18 @@ namespace JewelForge.Core
             return result;
         }
 
+        /// <summary>Suggests a move while the session accepts input; see <see cref="HintFinder"/>.</summary>
+        public bool TryGetHint(out SwapMove hint)
+        {
+            if (!AcceptsInput)
+            {
+                hint = default;
+                return false;
+            }
+
+            return HintFinder.TryFindHint(Board, out hint);
+        }
+
         /// <summary>Called when playback of the last swap has finished; decides win, loss or next turn.</summary>
         public void CompleteResolution()
         {
@@ -91,7 +125,7 @@ namespace JewelForge.Core
                 throw new InvalidOperationException($"No swap is resolving (state is {State}).");
             }
 
-            if (Score >= Settings.TargetScore)
+            if (_goals.AllComplete)
             {
                 _stateMachine.TransitionTo(GameState.Won);
             }

@@ -38,19 +38,40 @@ move validator later).
 | Type | Role |
 |---|---|
 | `GridPosition` | Immutable cell coordinate; X = column, Y = row (0 = bottom, gravity pulls to Y = 0) |
-| `Tile` | Gem with a session-unique `Id` (lets the view track a gem as it moves) and a `Type` |
-| `Board` | Grid storage only; no rules |
-| `TileFactory` | Creates tiles from a seeded `IRandomSource` |
+| `Tile` | Immutable gem: session-unique `Id` (lets the view track a gem as it moves), `Type` and `Special` (`None`, rockets, bomb, colour bomb; the colour bomb has `Type = NoType` and never matches) |
+| `Board` | Grid storage only: a tile and a blocker layer count per cell; no rules |
+| `TileFactory` | Creates plain and special tiles; random types come from a seeded `IRandomSource` |
 | `Pcg32Random` | PCG32 generator; identical sequences on every runtime (verified against reference outputs) |
 | `MatchFinder` | Maximal horizontal/vertical runs of 3+; local `HasMatchAt` check |
-| `MoveFinder` | Valid swaps (swap, local check, revert); deadlock detection |
+| `MatchGroup` | Merges same-type runs that share cells into shapes and decides the special they create (5 in a row > L/T > 4 in a row) and its cell |
+| `MoveFinder` | Valid swaps (match-making or special-activating), deadlock detection |
+| `HintFinder` | Ranks valid swaps: activates specials > uses or creates a special > plain match |
+| `SpecialEffects` | Geometry of every activation and combination (rows, columns, squares, colours) |
 | `BoardGenerator` | Fills without matches (per-cell type exclusion), retries until a valid move exists |
 | `GravityResolver` | Compacts columns and refills from the top; reports falls and spawns |
 | `BoardShuffler` | Fisher–Yates over the existing tiles until match-free and playable; regenerates as a fallback |
-| `Match3Engine` | Validates a swap, resolves cascades, reshuffles on deadlock, returns a `SwapResult` |
-| `ScoringRules` | `tiles × pointsPerTile × (cascadeIndex + 1)` |
-| `GameSession` | Score, move budget, win/lose; the only API the presentation layer calls |
+| `Match3Engine` | Validates a swap, resolves specials and cascades, reshuffles on deadlock, returns a `SwapResult` |
+| `ClearPlan` (internal) | Cells one step clears; sets off every special inside them (chain reactions), then removes tiles and hits blockers |
+| `ScoringRules` | `(tiles × pointsPerTile + blockerLayers × pointsPerLayer + specialsCreated × pointsPerSpecial) × (cascadeIndex + 1)` |
+| `LevelGoal`, `GoalTracker` | Score / collect colour / clear blockers goals; progress is derived from the `SwapResult` log |
+| `BlockerLayout` | Parses the readable blocker rows stored in level assets |
+| `GameSession` | Level rules, score, move budget, goals, hints, win/lose; the only API the presentation layer calls |
 | `GameStateMachine` | Explicit transition table; illegal transitions throw |
+
+### Special gems
+
+A resolution step works on a `ClearPlan`:
+
+1. Matches are grouped into shapes (`MatchGroup`); each shape may create a special.
+2. All matched cells enter the plan. Every special inside the plan fires once, adding its area
+   to the plan; cells added later are visited too, so chains need no recursion.
+3. Tiles are removed, each cleared cell hits its blocker once, created specials are placed
+   (preferring the swapped cells for the player's own match), then gravity runs.
+
+Swapping a colour bomb with anything, or two rockets/bombs together, is valid without a match
+and starts the turn with a combination step (`SpecialActivation.Partner` set). A single rocket
+or bomb swapped with a plain gem still needs a match. Blockers belong to cells, not tiles, so
+gravity and shuffles never move them.
 
 ### Resolve first, animate later
 
@@ -60,7 +81,8 @@ move validator later).
 SwapResult
  ├─ Outcome        Success | NoMatch | NotAdjacent | OutOfBounds | EmptyCell | InputLocked
  ├─ Move           (from, to)
- ├─ Cascades[]     CascadeStep: Matches, Cleared tiles, Gravity (Falls, Spawns), Score
+ ├─ Cascades[]     CascadeStep: Matches, Activations, Cleared tiles, BlockerHits,
+ │                Created specials, Gravity (Falls, Spawns), Score
  ├─ Shuffle        null, or final placement of every tile after a deadlock reshuffle
  └─ ScoreGained
 ```
@@ -84,7 +106,7 @@ stateDiagram-v2
     Idle --> Resolving: swap (success or no-match)
     Idle --> Initializing: restart
     Resolving --> Idle: CompleteResolution
-    Resolving --> Won: score >= target
+    Resolving --> Won: every goal complete
     Resolving --> Lost: moves == 0
     Won --> Initializing: restart
     Lost --> Initializing: restart
@@ -99,7 +121,9 @@ during `Resolving` (the transition table forbids it and the HUD disables the but
 A game is fully defined by its seed and the sequence of swaps. One `Pcg32Random` stream feeds
 generation, refills and reshuffles in a fixed order. `Pcg32Random` is used instead of
 `System.Random` because the latter's sequence is a runtime implementation detail. Tests cover
-same-seed generation, different-seed divergence, reference outputs and full replays.
+same-seed generation, different-seed divergence, reference outputs and full replays. Phase 2 rules
+add no randomness: special cells, colour-bomb targets (most common colour, lowest type on ties)
+and combination conversions follow the board scan order.
 
 ### Static state
 
@@ -147,17 +171,27 @@ sequenceDiagram
 | Asset | Contents |
 |---|---|
 | `BoardConfig` | Width, height, gem type count, optional fixed seed |
-| `TileTheme` | Sprite and accent colour per gem type |
-| `GameConfig` | References to the above, move limit, target score, points per tile, animation timings |
+| `TileTheme` | Sprite and accent colour per gem type; special overlays and the colour bomb sprite |
+| `LevelConfig` | Display name, move limit, goals, blocker rows (top row first, `.` or `1`-`3`) |
+| `GameConfig` | References to the above, ordered level list, scoring, animation and hint timings |
 
-`GameConfig.CreateSessionSettings()` validates references and converts Unity-side config into
-the engine-independent `GameSessionSettings`.
+`GameConfig.CreateSessionSettings(levelIndex)` validates references and converts Unity-side
+config into the engine-independent `GameSessionSettings`; `GameSession.StartNewGame(settings, seed)`
+switches levels without re-wiring events.
+
+- **Hints:** `GameController` counts idle time in `Idle` and asks the session for a hint after
+  `hintDelay`; `BoardView` pulses the two gems until the next selection or swap.
+- **Playback of specials:** per step, `BoardView` flashes every activated cell (sweeping out from
+  the special), pops the cleared gems, updates/fades blockers and pops in created specials,
+  then plays gravity.
 
 ## Editor tooling
 
 `GameContentBuilder.BuildAll()` regenerates, idempotently: procedural SDF sprites, configs,
 prefabs, the `Game` scene (camera, board, input, EventSystem with `InputSystemUIInputModule`,
-HUD canvas, controller) and build settings. Serialized references are assigned through
+HUD canvas, controller) and build settings. Designer data is never overwritten: existing
+configs keep their values (only missing references are filled in) and sample levels are
+created only when their assets do not exist. Serialized references are assigned through
 `SerializedObject` and fail loudly when null. Generating content from code keeps the scene
 reproducible and reviewable in diffs.
 
@@ -170,4 +204,5 @@ opens the new scene before generating assets.
 | Suite | Scope |
 |---|---|
 | EditMode (`JewelForge.Tests.EditMode`) | RNG reference values and determinism, match/move detection, generation invariants over 300 seeds, gravity/refill, cascades with scripted refills, overlapping runs, deadlock reshuffle and regeneration fallback, session rules and state machine, randomized play-throughs checking board invariants after every move, swipe and layout math |
-| PlayMode (`JewelForge.Tests.PlayMode`) | Real `Game` scene: boot state, camera framing, valid and invalid swaps with view/model sync, input lock, restart determinism, game over panel, reshuffle playback |
+| EditMode, Phase 2 | Special creation per shape, single activations, chains, every combination, special-aware move detection, blocker hits and scoring, goal tracking, level validation, blocker layout parsing, hint ranking, randomized play-throughs with specials |
+| PlayMode (`JewelForge.Tests.PlayMode`) | Real `Game` scene: boot state, camera framing, valid and invalid swaps with view/model sync (including specials), input lock, restart determinism, game over panel, reshuffle playback, colour bomb and combo playback, blocker display, hints, level navigation |

@@ -35,10 +35,17 @@ namespace JewelForge.Editor
         private const int CellSortingOrder = 0;
         private const int SelectionSortingOrder = 5;
         private const int TileSortingOrder = 10;
+        private const int TileOverlaySortingOrder = 11;
+        private const int BlockerSortingOrder = 12;
+        private const int FlashSortingOrder = 15;
 
-        // Rules tuned with the balance simulation in docs/PROJECT_STATUS.md.
-        private const int DefaultMoveLimit = 20;
-        private const int DefaultTargetScore = 1500;
+        private const string SpecialArtFolder = Root + "/Art/Specials";
+        private const string LevelFolder = ConfigFolder + "/Levels";
+
+        // HUD layout at the 1080x1920 reference resolution.
+        private const int MaxGoalChips = 3;
+        private const float TopBarGoalsShare = 0.33f;
+        private const float GameOverButtonSpread = 220f;
 
         private static readonly Vector2 ReferenceResolution = new Vector2(1080f, 1920f);
 
@@ -71,13 +78,89 @@ namespace JewelForge.Editor
             public Sprite Cell;
             public Sprite Selection;
             public Sprite Panel;
+            public Sprite RocketHorizontal;
+            public Sprite RocketVertical;
+            public Sprite BombOverlay;
+            public Sprite ColorBomb;
+            public Sprite Blocker;
+            public Sprite StarIcon;
         }
 
         private sealed class GeneratedPrefabs
         {
             public TileView Tile;
             public SpriteRenderer Cell;
+            public SpriteRenderer Blocker;
+            public SpriteRenderer Flash;
         }
+
+        /// <summary>
+        /// Sample levels showing the Phase 2 mechanics. Written only when the asset does not exist yet,
+        /// so levels edited in the Inspector survive a rebuild. Targets are tuned with the simulation
+        /// described in docs/PROJECT_STATUS.md.
+        /// </summary>
+        private readonly struct SampleLevel
+        {
+            public readonly string FileName;
+            public readonly string DisplayName;
+            public readonly int MoveLimit;
+            public readonly LevelConfig.GoalEntry[] Goals;
+            public readonly string[] BlockerRows;
+
+            public SampleLevel(string fileName, string displayName, int moveLimit, LevelConfig.GoalEntry[] goals, string[] blockerRows)
+            {
+                FileName = fileName;
+                DisplayName = displayName;
+                MoveLimit = moveLimit;
+                Goals = goals;
+                BlockerRows = blockerRows;
+            }
+        }
+
+        private static SampleLevel[] SampleLevels()
+        {
+            return new[]
+            {
+                new SampleLevel("Level01_FirstSparks", "First Sparks", 20,
+                    new[] { ScoreGoal(1500), CollectGoal(0, 15) },
+                    Array.Empty<string>()),
+                new SampleLevel("Level02_FrozenGarden", "Frozen Garden", 30,
+                    new[] { BlockersGoal(), ScoreGoal(1500) },
+                    new[]
+                    {
+                        "........",
+                        "........",
+                        "..1111..",
+                        ".112211.",
+                        ".112211.",
+                        "..1111..",
+                        "........",
+                        "........",
+                    }),
+                new SampleLevel("Level03_CrystalVault", "Crystal Vault", 30,
+                    new[] { BlockersGoal(), CollectGoal(3, 18), ScoreGoal(2500) },
+                    new[]
+                    {
+                        "........",
+                        "..1..1..",
+                        "...11...",
+                        ".1.22.1.",
+                        ".1.22.1.",
+                        "...11...",
+                        "..1..1..",
+                        "........",
+                    }),
+            };
+        }
+
+        private static LevelConfig.GoalEntry ScoreGoal(int target) =>
+            new LevelConfig.GoalEntry { kind = Core.GoalKind.Score, amount = target };
+
+        private static LevelConfig.GoalEntry CollectGoal(int tileType, int count) =>
+            new LevelConfig.GoalEntry { kind = Core.GoalKind.CollectTiles, tileType = tileType, amount = count };
+
+        private static LevelConfig.GoalEntry BlockersGoal() =>
+            new LevelConfig.GoalEntry { kind = Core.GoalKind.ClearBlockers };
 
         [MenuItem("JewelForge/Setup/1. Import TMP Essentials")]
         public static bool ImportTmpEssentials()
@@ -114,7 +197,9 @@ namespace JewelForge.Editor
             UpgradeTmpFontMeta();
             EnsureFolder(TileArtFolder);
             EnsureFolder(SharedArtFolder);
+            EnsureFolder(SpecialArtFolder);
             EnsureFolder(ConfigFolder);
+            EnsureFolder(LevelFolder);
             EnsureFolder(PrefabFolder);
             EnsureFolder(Path.GetDirectoryName(ScenePath)?.Replace('\\', '/'));
 
@@ -126,7 +211,7 @@ namespace JewelForge.Editor
             RemoveTemplateSamples();
             AssetDatabase.SaveAssets();
 
-            return $"Built {ScenePath} with {art.Gems.Length} gem types.";
+            return $"Built {ScenePath} with {art.Gems.Length} gem types and {config.LevelCount} levels.";
         }
 
         private static GeneratedArt GenerateArt()
@@ -144,6 +229,12 @@ namespace JewelForge.Editor
                 Cell = ProceduralSprites.CreateCell($"{SharedArtFolder}/Cell.png"),
                 Selection = ProceduralSprites.CreateSelectionRing($"{SharedArtFolder}/SelectionRing.png"),
                 Panel = ProceduralSprites.CreatePanel($"{SharedArtFolder}/RoundedPanel.png"),
+                RocketHorizontal = ProceduralSprites.CreateRocketOverlay($"{SpecialArtFolder}/RocketHorizontal.png", horizontal: true),
+                RocketVertical = ProceduralSprites.CreateRocketOverlay($"{SpecialArtFolder}/RocketVertical.png", horizontal: false),
+                BombOverlay = ProceduralSprites.CreateBombOverlay($"{SpecialArtFolder}/Bomb.png"),
+                ColorBomb = ProceduralSprites.CreateColorBomb($"{SpecialArtFolder}/ColorBomb.png"),
+                Blocker = ProceduralSprites.CreateBlocker($"{SpecialArtFolder}/IceBlocker.png"),
+                StarIcon = ProceduralSprites.CreateStarIcon($"{SharedArtFolder}/StarIcon.png", Palette.Accent),
             };
         }
 
@@ -161,21 +252,73 @@ namespace JewelForge.Editor
                 entry.FindPropertyRelative("accent").colorValue = ProceduralSprites.Gems[i].Color;
             }
 
+            themeObject.FindProperty("rocketHorizontalOverlay").objectReferenceValue = art.RocketHorizontal;
+            themeObject.FindProperty("rocketVerticalOverlay").objectReferenceValue = art.RocketVertical;
+            themeObject.FindProperty("bombOverlay").objectReferenceValue = art.BombOverlay;
+            themeObject.FindProperty("colorBomb").objectReferenceValue = art.ColorBomb;
             themeObject.ApplyModifiedPropertiesWithoutUndo();
 
+            // Rules and levels are designer data: only fill in what is missing, never overwrite
+            // values tuned in the Inspector. Sprites above are generated output and always refreshed.
             BoardConfig board = LoadOrCreate<BoardConfig>($"{ConfigFolder}/DefaultBoard.asset");
             GameConfig config = LoadOrCreate<GameConfig>(GameConfigPath);
             var configObject = new SerializedObject(config);
-            configObject.FindProperty("board").objectReferenceValue = board;
-            configObject.FindProperty("tileTheme").objectReferenceValue = theme;
-            configObject.FindProperty("moveLimit").intValue = DefaultMoveLimit;
-            configObject.FindProperty("targetScore").intValue = DefaultTargetScore;
+            AssignIfMissing(configObject.FindProperty("board"), board);
+            AssignIfMissing(configObject.FindProperty("tileTheme"), theme);
+
+            SerializedProperty levels = configObject.FindProperty("levels");
+            if (levels.arraySize == 0)
+            {
+                LevelConfig[] samples = CreateSampleLevels();
+                levels.arraySize = samples.Length;
+                for (int i = 0; i < samples.Length; i++) levels.GetArrayElementAtIndex(i).objectReferenceValue = samples[i];
+            }
+            else
+            {
+                CreateSampleLevels(); // restores deleted sample assets without touching the configured list
+            }
+
             configObject.ApplyModifiedPropertiesWithoutUndo();
 
             EditorUtility.SetDirty(theme);
-            EditorUtility.SetDirty(board);
             EditorUtility.SetDirty(config);
             return config;
+        }
+
+        private static LevelConfig[] CreateSampleLevels()
+        {
+            SampleLevel[] samples = SampleLevels();
+            var levels = new LevelConfig[samples.Length];
+            for (int i = 0; i < samples.Length; i++)
+            {
+                SampleLevel sample = samples[i];
+                LevelConfig level = LoadOrCreate<LevelConfig>($"{LevelFolder}/{sample.FileName}.asset", out bool created);
+                levels[i] = level;
+                if (!created) continue;
+
+                var levelObject = new SerializedObject(level);
+                levelObject.FindProperty("displayName").stringValue = sample.DisplayName;
+                levelObject.FindProperty("moveLimit").intValue = sample.MoveLimit;
+
+                SerializedProperty goals = levelObject.FindProperty("goals");
+                goals.arraySize = sample.Goals.Length;
+                for (int g = 0; g < sample.Goals.Length; g++)
+                {
+                    SerializedProperty goal = goals.GetArrayElementAtIndex(g);
+                    goal.FindPropertyRelative("kind").enumValueIndex = (int)sample.Goals[g].kind;
+                    goal.FindPropertyRelative("amount").intValue = sample.Goals[g].amount;
+                    goal.FindPropertyRelative("tileType").intValue = sample.Goals[g].tileType;
+                }
+
+                SerializedProperty rows = levelObject.FindProperty("blockerRows");
+                rows.arraySize = sample.BlockerRows.Length;
+                for (int r = 0; r < sample.BlockerRows.Length; r++) rows.GetArrayElementAtIndex(r).stringValue = sample.BlockerRows[r];
+
+                levelObject.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(level);
+            }
+
+            return levels;
         }
 
         private static GeneratedPrefabs CreatePrefabs(GeneratedArt art)
@@ -187,8 +330,26 @@ namespace JewelForge.Editor
             tileRenderer.sprite = art.Gems[0];
             tileRenderer.sortingOrder = TileSortingOrder;
             tileRenderer.sharedMaterial = unlit;
-            tile.AddComponent<TileView>();
+            var tileView = tile.AddComponent<TileView>();
+            SpriteRenderer overlay = CreateSpriteChild(tile.transform, "Overlay", art.RocketHorizontal, unlit,
+                TileOverlaySortingOrder, Color.white);
+            overlay.enabled = false;
+            SetReferences(tileView, ("overlay", overlay));
             GameObject tilePrefab = SavePrefab(tile, $"{PrefabFolder}/Tile.prefab");
+
+            var blocker = new GameObject("Blocker");
+            SpriteRenderer blockerRenderer = blocker.AddComponent<SpriteRenderer>();
+            blockerRenderer.sprite = art.Blocker;
+            blockerRenderer.sortingOrder = BlockerSortingOrder;
+            blockerRenderer.sharedMaterial = unlit;
+            GameObject blockerPrefab = SavePrefab(blocker, $"{PrefabFolder}/Blocker.prefab");
+
+            var flash = new GameObject("Flash");
+            SpriteRenderer flashRenderer = flash.AddComponent<SpriteRenderer>();
+            flashRenderer.sprite = art.Cell;
+            flashRenderer.sortingOrder = FlashSortingOrder;
+            flashRenderer.sharedMaterial = unlit;
+            GameObject flashPrefab = SavePrefab(flash, $"{PrefabFolder}/Flash.prefab");
 
             var cell = new GameObject("Cell");
             SpriteRenderer cellRenderer = cell.AddComponent<SpriteRenderer>();
@@ -201,6 +362,8 @@ namespace JewelForge.Editor
             {
                 Tile = tilePrefab.GetComponent<TileView>(),
                 Cell = cellPrefab.GetComponent<SpriteRenderer>(),
+                Blocker = blockerPrefab.GetComponent<SpriteRenderer>(),
+                Flash = flashPrefab.GetComponent<SpriteRenderer>(),
             };
         }
 
@@ -228,7 +391,8 @@ namespace JewelForge.Editor
             SpriteRenderer selection = CreateSpriteChild(boardObject.transform, "SelectionMarker", art.Selection, unlit,
                 SelectionSortingOrder, Palette.Accent);
             selection.enabled = false;
-            SetReferences(boardView, ("tilePrefab", prefabs.Tile), ("cellPrefab", prefabs.Cell), ("selectionMarker", selection), ("frame", frame));
+            SetReferences(boardView, ("tilePrefab", prefabs.Tile), ("cellPrefab", prefabs.Cell), ("selectionMarker", selection),
+                ("frame", frame), ("blockerPrefab", prefabs.Blocker), ("flashPrefab", prefabs.Flash));
 
             // Input
             var inputObject = new GameObject("BoardInput");
@@ -270,21 +434,21 @@ namespace JewelForge.Editor
             RectTransform safeArea = CreateRect("SafeArea", canvasObject.transform, Vector2.zero, Vector2.one);
             safeArea.gameObject.AddComponent<SafeAreaFitter>();
 
-            // Top bar: moves on the left, score with target progress on the right.
+            // Top bar: moves on the left, score with target progress on the right, goals underneath.
             topBar = CreateRect("TopBar", safeArea, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -24f), new Vector2(-48f, 260f));
+                new Vector2(0f, -24f), new Vector2(-48f, 390f));
             AddImage(topBar, art.Panel, Palette.PanelMid);
 
-            RectTransform movesBox = CreateRect("MovesBox", topBar, new Vector2(0f, 0f), new Vector2(0.3f, 1f));
-            SetOffsets(movesBox, 24f, 24f, 12f, 24f);
+            RectTransform movesBox = CreateRect("MovesBox", topBar, new Vector2(0f, TopBarGoalsShare), new Vector2(0.3f, 1f));
+            SetOffsets(movesBox, 24f, 12f, 12f, 24f);
             AddImage(movesBox, art.Panel, Palette.PanelDark);
             CreateText("MovesCaption", movesBox, "MOVES", TypeScale.Caption, Palette.TextSecondary, TextAlignmentOptions.Center,
                 false, new Vector2(0f, 0.66f), Vector2.one);
             TMP_Text movesValue = CreateText("MovesValue", movesBox, "20", TypeScale.Display, Palette.TextPrimary,
                 TextAlignmentOptions.Center, true, Vector2.zero, new Vector2(1f, 0.72f));
 
-            RectTransform scoreBox = CreateRect("ScoreBox", topBar, new Vector2(0.3f, 0f), new Vector2(1f, 1f));
-            SetOffsets(scoreBox, 12f, 24f, 24f, 24f);
+            RectTransform scoreBox = CreateRect("ScoreBox", topBar, new Vector2(0.3f, TopBarGoalsShare), new Vector2(1f, 1f));
+            SetOffsets(scoreBox, 12f, 12f, 24f, 24f);
             AddImage(scoreBox, art.Panel, Palette.PanelDark);
             TMP_Text scoreCaption = CreateText("ScoreCaption", scoreBox, "SCORE", TypeScale.Caption, Palette.TextSecondary,
                 TextAlignmentOptions.Left, false, new Vector2(0f, 0.66f), new Vector2(0.5f, 1f));
@@ -302,38 +466,97 @@ namespace JewelForge.Editor
             RectTransform progressFill = CreateRect("ProgressFill", progressTrack, Vector2.zero, new Vector2(0f, 1f));
             AddImage(progressFill, art.Panel, Palette.Accent);
 
-            // Bottom bar: restart and the seed for reproducing a board.
+            // Goals: one chip per goal (icon + remaining amount); unused chips are hidden at runtime.
+            RectTransform goalsRow = CreateRect("GoalsRow", topBar, Vector2.zero, new Vector2(1f, TopBarGoalsShare));
+            SetOffsets(goalsRow, 24f, 20f, 24f, 4f);
+            var goalChips = new HudView.GoalChip[MaxGoalChips];
+            for (int i = 0; i < MaxGoalChips; i++)
+            {
+                RectTransform chip = CreateRect($"GoalChip{i}", goalsRow, new Vector2((float)i / MaxGoalChips, 0f),
+                    new Vector2((float)(i + 1) / MaxGoalChips, 1f));
+                SetOffsets(chip, i == 0 ? 0f : 8f, 0f, i == MaxGoalChips - 1 ? 0f : 8f, 0f);
+                AddImage(chip, art.Panel, Palette.PanelDark);
+                RectTransform icon = CreateRect("Icon", chip, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                    new Vector2(18f, 0f), new Vector2(76f, 76f));
+                UnityEngine.UI.Image iconImage = AddImage(icon, art.StarIcon, Color.white);
+                iconImage.type = UnityEngine.UI.Image.Type.Simple;
+                iconImage.preserveAspect = true;
+                TMP_Text count = CreateText("Count", chip, "0", TypeScale.Body * 1.15f, Palette.TextPrimary,
+                    TextAlignmentOptions.Center, true, Vector2.zero, Vector2.one);
+                count.margin = new Vector4(100f, 0f, 12f, 0f);
+                goalChips[i] = new HudView.GoalChip { root = chip.gameObject, icon = iconImage, count = count };
+            }
+
+            // Bottom bar: restart, level name with the seed for reproducing a board, level navigation.
             bottomBar = CreateRect("BottomBar", safeArea, Vector2.zero, new Vector2(1f, 0f), new Vector2(0.5f, 0f),
                 new Vector2(0f, 24f), new Vector2(-48f, 150f));
             UnityEngine.UI.Button restartButton = CreateButton("RestartButton", bottomBar, art.Panel, "Restart",
                 Palette.PanelLight, Palette.TextPrimary, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(16f, 0f),
-                new Vector2(380f, 120f));
-            TMP_Text seedText = CreateText("SeedText", bottomBar, "Seed 0", TypeScale.Caption, Palette.TextSecondary,
-                TextAlignmentOptions.Right, false, new Vector2(0.5f, 0f), Vector2.one);
-            seedText.margin = new Vector4(0f, 0f, 16f, 0f);
+                new Vector2(300f, 120f));
+            UnityEngine.UI.Button nextLevelButton = CreateButton("NextLevelButton", bottomBar, art.Panel, ">",
+                Palette.PanelLight, Palette.TextPrimary, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-16f, 0f),
+                new Vector2(120f, 120f));
+            UnityEngine.UI.Button previousLevelButton = CreateButton("PreviousLevelButton", bottomBar, art.Panel, "<",
+                Palette.PanelLight, Palette.TextPrimary, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-152f, 0f),
+                new Vector2(120f, 120f));
+            RectTransform levelInfo = CreateRect("LevelInfo", bottomBar, Vector2.zero, Vector2.one);
+            SetOffsets(levelInfo, 332f, 0f, 304f, 0f);
+            TMP_Text levelText = CreateText("LevelText", levelInfo, "Level 1/3", TypeScale.Body, Palette.TextPrimary,
+                TextAlignmentOptions.Center, true, new Vector2(0f, 0.45f), Vector2.one);
+            levelText.enableAutoSizing = true;
+            levelText.fontSizeMin = TypeScale.Caption * 0.75f;
+            levelText.fontSizeMax = TypeScale.Body;
+            TMP_Text seedText = CreateText("SeedText", levelInfo, "Seed 0", TypeScale.Caption * 0.85f, Palette.TextSecondary,
+                TextAlignmentOptions.Center, false, Vector2.zero, new Vector2(1f, 0.45f));
 
             // Game over: dimmed overlay over the board with a centred card.
             RectTransform overlay = CreateRect("GameOverPanel", canvasObject.transform, Vector2.zero, Vector2.one);
             UnityEngine.UI.Image overlayImage = AddImage(overlay, null, Palette.Overlay);
             overlayImage.raycastTarget = true; // blocks input to the board while shown
             RectTransform card = CreateRect("Card", overlay, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(840f, 660f));
+                Vector2.zero, new Vector2(900f, 660f));
             AddImage(card, art.Panel, Palette.PanelMid);
             TMP_Text gameOverTitle = CreateText("Title", card, "Level Complete!", TypeScale.Heading, Palette.Accent,
                 TextAlignmentOptions.Center, true, new Vector2(0f, 0.64f), new Vector2(1f, 0.92f));
             TMP_Text gameOverScore = CreateText("FinalScore", card, "Score 0", TypeScale.Body * 1.2f, Palette.TextPrimary,
                 TextAlignmentOptions.Center, false, new Vector2(0f, 0.42f), new Vector2(1f, 0.62f));
             UnityEngine.UI.Button playAgainButton = CreateButton("PlayAgainButton", card, art.Panel, "Play Again",
-                Palette.Accent, Palette.TextOnAccent, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 70f),
-                new Vector2(480f, 140f));
+                Palette.PanelLight, Palette.TextPrimary, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 70f),
+                new Vector2(400f, 140f));
+            UnityEngine.UI.Button gameOverNextButton = CreateButton("NextLevelButton", card, art.Panel, "Next Level",
+                Palette.Accent, Palette.TextOnAccent, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(GameOverButtonSpread, 70f),
+                new Vector2(400f, 140f));
 
             SetReferences(hud,
                 ("scoreText", scoreValue), ("targetText", targetText), ("movesText", movesValue), ("progressFill", progressFill),
-                ("restartButton", restartButton), ("seedText", seedText),
+                ("scoreGoalIcon", art.StarIcon), ("blockerGoalIcon", art.Blocker),
+                ("restartButton", restartButton), ("seedText", seedText), ("levelText", levelText),
+                ("previousLevelButton", previousLevelButton), ("nextLevelButton", nextLevelButton),
                 ("gameOverPanel", overlay.gameObject), ("gameOverTitle", gameOverTitle), ("gameOverScore", gameOverScore),
-                ("playAgainButton", playAgainButton));
+                ("playAgainButton", playAgainButton), ("gameOverNextButton", gameOverNextButton));
+            SetGoalChips(hud, goalChips);
+            var hudObject = new SerializedObject(hud);
+            hudObject.FindProperty("gameOverButtonSpread").floatValue = GameOverButtonSpread;
+            hudObject.ApplyModifiedPropertiesWithoutUndo();
+
             overlay.gameObject.SetActive(false);
             return hud;
+        }
+
+        private static void SetGoalChips(HudView hud, HudView.GoalChip[] chips)
+        {
+            var serialized = new SerializedObject(hud);
+            SerializedProperty array = serialized.FindProperty("goalChips");
+            array.arraySize = chips.Length;
+            for (int i = 0; i < chips.Length; i++)
+            {
+                SerializedProperty element = array.GetArrayElementAtIndex(i);
+                element.FindPropertyRelative("root").objectReferenceValue = chips[i].root;
+                element.FindPropertyRelative("icon").objectReferenceValue = chips[i].icon;
+                element.FindPropertyRelative("count").objectReferenceValue = chips[i].count;
+            }
+
+            serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static void ConfigureProject()
@@ -363,14 +586,23 @@ namespace JewelForge.Editor
 
         // --- Helpers
 
-        private static T LoadOrCreate<T>(string path) where T : ScriptableObject
+        private static T LoadOrCreate<T>(string path) where T : ScriptableObject => LoadOrCreate<T>(path, out _);
+
+        /// <summary>Loads an existing asset, or creates one with the type's default values (<paramref name="created"/> = true).</summary>
+        private static T LoadOrCreate<T>(string path, out bool created) where T : ScriptableObject
         {
             var asset = AssetDatabase.LoadAssetAtPath<T>(path);
-            if (asset != null) return asset;
+            created = asset == null;
+            if (!created) return asset;
 
             asset = ScriptableObject.CreateInstance<T>();
             AssetDatabase.CreateAsset(asset, path);
             return asset;
+        }
+
+        private static void AssignIfMissing(SerializedProperty property, Object value)
+        {
+            if (property.objectReferenceValue == null) property.objectReferenceValue = value;
         }
 
         private static GameObject SavePrefab(GameObject instance, string path)

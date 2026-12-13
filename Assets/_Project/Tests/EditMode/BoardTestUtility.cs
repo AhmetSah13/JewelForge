@@ -52,6 +52,37 @@ namespace JewelForge.Core.Tests
             return board;
         }
 
+        /// <summary>First id used by <see cref="Set"/>, well above the ids of generated backgrounds.</summary>
+        private const int PlacedTileIdBase = 100000;
+
+        /// <summary>
+        /// Match-free, move-free background using types 4..9 only: type(x, y) = 4 + (x + 2y) mod 6.
+        /// Tests place types 0..3 and special gems on top with <see cref="Set"/>, so the only
+        /// interactions on the board are the ones the test sets up.
+        /// </summary>
+        public static Board CreateBackground(int width, int height)
+        {
+            var board = new Board(width, height);
+            int id = 0;
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    board[x, y] = new Tile(id++, 4 + (x + 2 * y) % 6);
+                }
+            }
+
+            return board;
+        }
+
+        /// <summary>Places a new tile (optionally special) at a cell and returns it.</summary>
+        public static Tile Set(Board board, int x, int y, int type, SpecialKind special = SpecialKind.None)
+        {
+            var tile = new Tile(PlacedTileIdBase + y * board.Width + x, type, special);
+            board[x, y] = tile;
+            return tile;
+        }
+
         /// <summary>Random source that replays a fixed sequence (wrapping), for scripted refills.</summary>
         public sealed class SequenceRandom : IRandomSource
         {

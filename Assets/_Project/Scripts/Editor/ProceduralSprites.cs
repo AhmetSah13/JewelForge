@@ -107,6 +107,131 @@ namespace JewelForge.Editor
             return SaveSprite(assetPath, texture, PanelSize, new Vector4(PanelBorder, PanelBorder, PanelBorder, PanelBorder));
         }
 
+        /// <summary>
+        /// Rocket marker drawn over a gem: two stripes with arrow heads pointing along the direction
+        /// it clears. White with a dark rim so it reads on light and dark gems alike.
+        /// </summary>
+        public static Sprite CreateRocketOverlay(string assetPath, bool horizontal)
+        {
+            Texture2D texture = Render(GemSize, (x, y) =>
+            {
+                float along = horizontal ? x : y;
+                float across = horizontal ? y : x;
+                return ShadeMarker(RocketDistance(along, across));
+            });
+            return SaveSprite(assetPath, texture, GemSize, Vector4.zero);
+        }
+
+        /// <summary>Bomb marker drawn over a gem: a bright ring with a spark.</summary>
+        public static Sprite CreateBombOverlay(string assetPath)
+        {
+            Texture2D texture = Render(GemSize, (x, y) =>
+            {
+                float ring = Mathf.Abs(Mathf.Sqrt(x * x + y * y) - 0.6f) - 0.075f;
+                float spark = Star5(x - 0.52f, y - 0.52f, 0.3f, 0.45f);
+                return ShadeMarker(Mathf.Min(ring, spark));
+            });
+            return SaveSprite(assetPath, texture, GemSize, Vector4.zero);
+        }
+
+        /// <summary>Colour bomb: a colourless gem shown as a rainbow orb, so it is unlike any regular gem.</summary>
+        public static Sprite CreateColorBomb(string assetPath)
+        {
+            Texture2D texture = Render(GemSize, (x, y) =>
+            {
+                float r = Mathf.Sqrt(x * x + y * y);
+                float d = r - 0.84f;
+                float alpha = Coverage(d, GemSize);
+                if (alpha <= 0f) return Color.clear;
+
+                float hue = (Mathf.Atan2(y, x) / (2f * Mathf.PI) + 1f) % 1f;
+                Color body = Color.HSVToRGB(hue, Mathf.Lerp(0.15f, 0.85f, r / 0.84f), 1f);
+                float hx = (x + 0.25f) / 0.28f;
+                float hy = (y - 0.32f) / 0.16f;
+                body = Color.Lerp(body, Color.white, Mathf.Clamp01(1f - (hx * hx + hy * hy)) * 0.7f);
+
+                Color dark = new Color(0.12f, 0.1f, 0.2f, 1f);
+                float outlineBlend = Mathf.Clamp01((d + 0.08f) / (2f / GemSize) + 0.5f);
+                Color color = Color.Lerp(body, dark, outlineBlend);
+                color.a = alpha;
+                return color;
+            });
+            return SaveSprite(assetPath, texture, GemSize, Vector4.zero);
+        }
+
+        /// <summary>
+        /// Ice blocker drawn over a cell's gem: a white rounded slab with diagonal glints, tinted
+        /// at runtime per remaining layer. Partly transparent so the gem underneath stays readable.
+        /// </summary>
+        public static Sprite CreateBlocker(string assetPath)
+        {
+            Texture2D texture = Render(GemSize, (x, y) =>
+            {
+                float d = RoundedBox(x, y, 0.94f, 0.2f);
+                float alpha = Coverage(d, GemSize);
+                if (alpha <= 0f) return Color.clear;
+
+                float rim = Mathf.Clamp01(1f - Mathf.Abs(d + 0.05f) / 0.05f);
+                float glintA = Mathf.Clamp01(1f - Mathf.Abs(x + y - 0.7f) / 0.07f);
+                float glintB = Mathf.Clamp01(1f - Mathf.Abs(x + y - 0.98f) / 0.035f);
+                float body = 0.55f + 0.45f * Mathf.Max(rim, Mathf.Max(glintA, glintB));
+                return new Color(1f, 1f, 1f, alpha * body);
+            });
+            return SaveSprite(assetPath, texture, GemSize, Vector4.zero);
+        }
+
+        /// <summary>Gold star used as the score-goal icon.</summary>
+        public static Sprite CreateStarIcon(string assetPath, Color color)
+        {
+            Texture2D texture = Render(GemSize, (x, y) =>
+            {
+                float d = Star5(x, y + 0.06f, 0.9f, 0.48f) - 0.04f;
+                float alpha = Coverage(d, GemSize);
+                if (alpha <= 0f) return Color.clear;
+
+                Color body = Color.Lerp(color, Color.white, Mathf.Clamp01(y * 0.5f + 0.2f) * 0.4f);
+                float outlineBlend = Mathf.Clamp01((d + 0.07f) / (2f / GemSize) + 0.5f);
+                Color result = Color.Lerp(body, Color.Lerp(color, Color.black, 0.45f), outlineBlend);
+                result.a = alpha;
+                return result;
+            });
+            return SaveSprite(assetPath, texture, GemSize, Vector4.zero);
+        }
+
+        /// <summary>White shape with a soft dark rim, for markers drawn over gems.</summary>
+        private static Color ShadeMarker(float d)
+        {
+            const float rimWidth = 0.07f;
+            float inside = Coverage(d, GemSize);
+            float rim = Coverage(d - rimWidth, GemSize);
+            if (rim <= 0f) return Color.clear;
+
+            Color dark = new Color(0.08f, 0.08f, 0.16f, 1f);
+            Color color = Color.Lerp(dark, Color.white, inside);
+            color.a = Mathf.Max(inside, rim * 0.6f);
+            return color;
+        }
+
+        /// <summary>Two parallel stripes along the axis, each ending in arrow heads at both ends.</summary>
+        private static float RocketDistance(float along, float across)
+        {
+            const float stripeOffset = 0.2f;
+            const float stripeHalfWidth = 0.065f;
+            const float stripeHalfLength = 0.5f;
+            const float tip = 0.9f;
+            const float headBase = 0.56f;
+            const float headHalfWidth = 0.34f;
+
+            float a = Mathf.Abs(along);
+            float stripe = Mathf.Max(a - stripeHalfLength, Mathf.Abs(Mathf.Abs(across) - stripeOffset) - stripeHalfWidth);
+
+            // Arrow head: a triangle from (headBase, +-headHalfWidth) to the tip, as the max of its edge distances.
+            float slope = headHalfWidth / (tip - headBase);
+            float edge = (Mathf.Abs(across) - (tip - a) * slope) / Mathf.Sqrt(1f + slope * slope);
+            float head = Mathf.Max(headBase - a, edge);
+            return Mathf.Min(stripe, head);
+        }
+
         private static Color ShadeGem(float x, float y, GemDefinition gem)
         {
             float d = GemDistance(gem.Shape, x, y);

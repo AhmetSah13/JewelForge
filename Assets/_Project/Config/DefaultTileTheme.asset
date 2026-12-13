@@ -31,3 +31,8 @@ MonoBehaviour:
   - displayName: Frost
     sprite: {fileID: 21300000, guid: 174e4808deaac3b499a4e3081eb220f9, type: 3}
     accent: {r: 0.5568628, g: 0.9254902, b: 0.9607843, a: 1}
+  rocketHorizontalOverlay: {fileID: 21300000, guid: bc8eba08e213fa9418dee2848c4167ab, type: 3}
+  rocketVerticalOverlay: {fileID: 21300000, guid: bdd3061c103d49243b2b501b12100381, type: 3}
+  bombOverlay: {fileID: 21300000, guid: 2a924079b9637f343ac10992afab5f52, type: 3}
+  colorBomb: {fileID: 21300000, guid: 7c502d3c820a5a743a64ef56828ccfb9, type: 3}
+  colorBombAccent: {r: 1, g: 1, b: 1, a: 1}

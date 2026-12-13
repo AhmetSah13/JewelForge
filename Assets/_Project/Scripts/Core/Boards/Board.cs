@@ -7,10 +7,13 @@ namespace JewelForge.Core
     /// <summary>
     /// Rectangular grid of tiles. A null cell is empty (only transient, during resolution).
     /// The board holds state only; rules live in the finder/resolver classes.
+    /// Each cell also has a blocker layer count (0 = no blocker): blockers belong to the cell,
+    /// not to the tile, so they stay put while tiles fall or shuffle through them.
     /// </summary>
     public sealed class Board
     {
         private readonly Tile[] _cells;
+        private readonly int[] _blockers;
 
         public Board(int width, int height)
         {
@@ -20,6 +23,7 @@ namespace JewelForge.Core
             Width = width;
             Height = height;
             _cells = new Tile[width * height];
+            _blockers = new int[width * height];
         }
 
         public int Width { get; }
@@ -48,9 +52,31 @@ namespace JewelForge.Core
             (_cells[ia], _cells[ib]) = (_cells[ib], _cells[ia]);
         }
 
+        /// <summary>Removes every tile. Blockers are part of the level layout and are kept.</summary>
         public void Clear()
         {
             Array.Clear(_cells, 0, _cells.Length);
+        }
+
+        /// <summary>Remaining blocker layers at a cell; 0 when the cell has no blocker.</summary>
+        public int GetBlockerLayers(GridPosition position) => _blockers[IndexOf(position.X, position.Y)];
+
+        public void SetBlockerLayers(GridPosition position, int layers)
+        {
+            if (layers < 0) throw new ArgumentOutOfRangeException(nameof(layers), layers, "Blocker layers cannot be negative.");
+            _blockers[IndexOf(position.X, position.Y)] = layers;
+        }
+
+        /// <summary>Number of cells that still hold a blocker.</summary>
+        public int CountBlockers()
+        {
+            int count = 0;
+            for (int i = 0; i < _blockers.Length; i++)
+            {
+                if (_blockers[i] > 0) count++;
+            }
+
+            return count;
         }
 
         /// <summary>True when every cell holds a tile.</summary>
@@ -93,7 +119,7 @@ namespace JewelForge.Core
             return grid;
         }
 
-        /// <summary>Human readable dump, top row first ('.' = empty).</summary>
+        /// <summary>Human readable dump, top row first ('.' = empty, '*' = colour bomb).</summary>
         public override string ToString()
         {
             var builder = new StringBuilder();
@@ -102,7 +128,7 @@ namespace JewelForge.Core
                 for (int x = 0; x < Width; x++)
                 {
                     Tile tile = this[x, y];
-                    builder.Append(tile == null ? "." : tile.Type.ToString());
+                    builder.Append(tile == null ? "." : tile.IsMatchable ? tile.Type.ToString() : "*");
                 }
 
                 if (y > 0) builder.Append('\n');

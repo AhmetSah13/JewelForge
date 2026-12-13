@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Linq;
 using JewelForge.Core;
 using NUnit.Framework;
 using UnityEngine;
@@ -184,6 +185,135 @@ namespace JewelForge.Gameplay.Tests
             AssertViewsMatchBoard(board);
         }
 
+        [UnityTest]
+        public IEnumerator ColourBombSwap_ClearsAColour_AndKeepsViewsInSync()
+        {
+            Board board = _controller.Session.Board;
+            var bombCell = new GridPosition(3, 3);
+            var partnerCell = new GridPosition(4, 3);
+            board[bombCell] = new Tile(900001, Tile.NoType, SpecialKind.ColorBomb);
+            _controller.BoardView.Build(board);
+            Assert.AreEqual(SpecialKind.ColorBomb, _controller.BoardView.GetViewAt(bombCell).Special);
+
+            SwapResult result = _controller.RequestSwap(bombCell, partnerCell);
+
+            Assert.IsTrue(result.IsSuccess, "a colour bomb swap needs no match");
+            Assert.IsTrue(result.Cascades[0].Activations[0].Source.Special == SpecialKind.ColorBomb);
+            yield return WaitForPlayback();
+            AssertViewsMatchBoard();
+        }
+
+        [UnityTest]
+        public IEnumerator RocketAndBombCombo_PlaysBack_AndKeepsViewsInSync()
+        {
+            Board board = _controller.Session.Board;
+            board[2, 4] = new Tile(900002, 0, SpecialKind.RocketHorizontal);
+            board[3, 4] = new Tile(900003, 1, SpecialKind.Bomb);
+            _controller.BoardView.Build(board);
+            int scoreBefore = _controller.Session.Score;
+
+            SwapResult result = _controller.RequestSwap(new GridPosition(2, 4), new GridPosition(3, 4));
+
+            Assert.IsTrue(result.IsSuccess);
+            Assert.IsTrue(result.Cascades[0].Activations[0].IsCombo);
+            yield return WaitForPlayback();
+            Assert.Greater(_controller.Session.Score, scoreBefore);
+            AssertViewsMatchBoard();
+        }
+
+        [UnityTest]
+        public IEnumerator BlockerLevel_ShowsBlockers_AndUpdatesThemAfterPlay()
+        {
+            int blockerLevel = FindLevelWithBlockers();
+            Assert.IsTrue(_controller.LoadLevel(blockerLevel, 31));
+            Board board = _controller.Session.Board;
+            Assert.Greater(board.CountBlockers(), 0);
+            AssertBlockersShown(board);
+            Assert.AreEqual(_controller.Config.GetLevel(blockerLevel).Goals.Count, _controller.Hud.GoalLabels.Count);
+
+            // Play until a blocker is hit, then the view must show the new layer counts.
+            int startBlockers = TotalLayers(board);
+            for (int turn = 0; turn < 10 && TotalLayers(board) == startBlockers && !_controller.Session.IsGameOver; turn++)
+            {
+                Assert.IsTrue(_controller.Session.TryGetHint(out SwapMove move));
+                _controller.RequestSwap(move.From, move.To);
+                yield return WaitForPlayback();
+            }
+
+            Assert.Less(TotalLayers(board), startBlockers, "ten hinted moves should hit at least one blocker");
+            AssertBlockersShown(board);
+            AssertViewsMatchBoard();
+        }
+
+        [UnityTest]
+        public IEnumerator Hint_IsShownWhenIdle_AndHiddenBySwap()
+        {
+            Assert.IsTrue(_controller.ShowHint());
+            Assert.IsTrue(_controller.BoardView.IsHintVisible);
+
+            Assert.IsTrue(_controller.Session.TryGetHint(out SwapMove move));
+            _controller.RequestSwap(move.From, move.To);
+            Assert.IsFalse(_controller.BoardView.IsHintVisible, "starting playback hides the hint");
+            yield return WaitForPlayback();
+        }
+
+        [Test]
+        public void LevelNavigation_SwitchesLevels_AndUpdatesHud()
+        {
+            Assert.AreEqual(0, _controller.LevelIndex);
+            Assert.GreaterOrEqual(_controller.Config.LevelCount, 3, "Phase 2 ships three sample levels");
+
+            _controller.LoadNextLevel();
+
+            Assert.AreEqual(1, _controller.LevelIndex);
+            Assert.AreEqual(GameState.Idle, _controller.Session.State);
+            Assert.AreEqual(_controller.Config.GetLevel(1).MoveLimit, _controller.Session.MovesRemaining);
+            StringAssert.Contains($"Level 2/{_controller.Config.LevelCount}", _controller.Hud.LevelLabel);
+            AssertViewsMatchBoard();
+
+            _controller.LoadPreviousLevel();
+            Assert.AreEqual(0, _controller.LevelIndex);
+        }
+
+        [Test]
+        public void GameOverAfterWin_OffersTheNextLevel_ButNotOnTheLastOne()
+        {
+            HudView hud = _controller.Hud;
+            hud.SetLevel(0, 3, "First");
+            hud.ShowGameOver(true, 100);
+            Assert.IsTrue(hud.IsNextLevelOfferedOnGameOver);
+
+            hud.ShowGameOver(false, 100);
+            Assert.IsFalse(hud.IsNextLevelOfferedOnGameOver, "no next level after a loss");
+
+            hud.SetLevel(2, 3, "Last");
+            hud.ShowGameOver(true, 100);
+            Assert.IsFalse(hud.IsNextLevelOfferedOnGameOver, "the last level has no next one");
+            hud.HideGameOver();
+        }
+
+        private int FindLevelWithBlockers()
+        {
+            for (int i = 0; i < _controller.Config.LevelCount; i++)
+            {
+                if (_controller.Config.GetLevel(i).BlockerRows.Count > 0) return i;
+            }
+
+            Assert.Fail("No level with blockers is configured.");
+            return -1;
+        }
+
+        private static int TotalLayers(Board board) => board.AllPositions().Sum(board.GetBlockerLayers);
+
+        private void AssertBlockersShown(Board board)
+        {
+            foreach (GridPosition position in board.AllPositions())
+            {
+                Assert.AreEqual(board.GetBlockerLayers(position), _controller.BoardView.GetShownBlockerLayers(position),
+                    $"blocker layers at {position}");
+            }
+        }
+
         private IEnumerator WaitForPlayback()
         {
             float deadline = Time.realtimeSinceStartup + PlaybackTimeoutSeconds;
@@ -206,6 +336,7 @@ namespace JewelForge.Gameplay.Tests
                 Assert.IsNotNull(view, $"no view at {position}");
                 Assert.AreEqual(board[position].Id, view.TileId, $"wrong tile view at {position}");
                 Assert.AreEqual(board[position].Type, view.TileType);
+                Assert.AreEqual(board[position].Special, view.Special, $"wrong special at {position}");
                 Vector3 expected = boardView.GetCellWorldPosition(position);
                 Assert.Less((view.transform.position - expected).sqrMagnitude, 1e-6f, $"view at {position} is not on its cell");
                 Assert.IsTrue(view.gameObject.activeInHierarchy);
@@ -217,7 +348,7 @@ namespace JewelForge.Gameplay.Tests
             foreach (GridPosition position in board.AllPositions())
             {
                 GridPosition right = position + GridPosition.Right;
-                if (board.Contains(right) && !MoveFinder.IsMatchingSwap(board, position, right))
+                if (board.Contains(right) && !MoveFinder.IsValidSwap(board, position, right))
                 {
                     return new SwapMove(position, right);
                 }

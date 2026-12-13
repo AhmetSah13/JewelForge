@@ -3,8 +3,8 @@ using System.Collections.Generic;
 namespace JewelForge.Core
 {
     /// <summary>
-    /// Finds swaps that would create at least one match. Used for deadlock detection and,
-    /// later, for hints. Each candidate swap is applied, checked locally and reverted, so the
+    /// Finds valid swaps (see <see cref="IsValidSwap"/>). Used for deadlock detection and hints.
+    /// Each candidate swap is applied, checked locally and reverted, so the
     /// board is unchanged when a call returns.
     /// </summary>
     public static class MoveFinder
@@ -58,9 +58,19 @@ namespace JewelForge.Core
             return matches;
         }
 
+        /// <summary>
+        /// True when the engine would accept the swap: it creates a match, or it sets off specials
+        /// directly (a colour bomb with anything, or two rockets/bombs together).
+        /// </summary>
+        public static bool IsValidSwap(Board board, GridPosition a, GridPosition b)
+        {
+            if (!board.Contains(a) || !board.Contains(b) || !a.IsAdjacentTo(b)) return false;
+            return SpecialEffects.IsActivatingSwap(board[a], board[b]) || IsMatchingSwap(board, a, b);
+        }
+
         private static bool TryCandidate(Board board, GridPosition a, GridPosition b, out SwapMove move)
         {
-            if (IsMatchingSwap(board, a, b))
+            if (IsValidSwap(board, a, b))
             {
                 move = new SwapMove(a, b);
                 return true;

@@ -45,7 +45,7 @@ namespace JewelForge.Core
         public static bool HasMatchAt(Board board, GridPosition position)
         {
             Tile tile = board[position];
-            if (tile == null) return false;
+            if (tile == null || !tile.IsMatchable) return false;
 
             int horizontal = 1 + CountSameType(board, position, GridPosition.Left, tile.Type)
                                + CountSameType(board, position, GridPosition.Right, tile.Type);

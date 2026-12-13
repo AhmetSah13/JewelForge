@@ -30,23 +30,47 @@ namespace JewelForge.Gameplay
         [SerializeField] private Color cellColorA = new Color(0.165f, 0.192f, 0.376f, 1f);
         [SerializeField] private Color cellColorB = new Color(0.141f, 0.165f, 0.329f, 1f);
 
+        [Header("Blockers and effects")]
+        [Tooltip("Drawn over the gem of a cell that holds a blocker.")]
+        [SerializeField] private SpriteRenderer blockerPrefab;
+        [Tooltip("Tint per remaining layer count: element 0 for one layer, 1 for two, and so on.")]
+        [SerializeField] private Color[] blockerLayerColors = { new Color(0.75f, 0.92f, 1f, 0.55f), new Color(0.55f, 0.8f, 1f, 0.8f), new Color(0.4f, 0.65f, 0.95f, 0.92f) };
+        [Tooltip("Flash shown on cells cleared by a special gem.")]
+        [SerializeField] private SpriteRenderer flashPrefab;
+
         private readonly Dictionary<int, TileView> _viewsById = new Dictionary<int, TileView>();
         private readonly List<SpriteRenderer> _cells = new List<SpriteRenderer>();
         private readonly List<MoveTween> _tweens = new List<MoveTween>();
         private readonly List<TileView> _clearing = new List<TileView>();
+        private readonly List<SpriteRenderer> _flashPool = new List<SpriteRenderer>();
+        private readonly List<SpriteRenderer> _fadingBlockers = new List<SpriteRenderer>();
+        private readonly List<TileView> _createdViews = new List<TileView>();
 
         private TileView[,] _grid;
+        private SpriteRenderer[,] _blockers;
+        private int[,] _blockerLayers;
         private ObjectPool<TileView> _pool;
         private Transform _cellRoot;
         private Transform _tileRoot;
+        private Transform _effectRoot;
         private TileTheme _theme;
         private AnimationSettings _animation;
         private BoardLayout _layout;
         private TileView _selectedView;
+        private TileView _hintA;
+        private TileView _hintB;
+        private float _hintStartTime;
 
         public BoardLayout Layout => _layout;
         public int ActiveTileCount => _viewsById.Count;
         public float CellSize => cellSize;
+        public bool IsHintVisible => _hintA != null;
+
+        /// <summary>Blocker layers currently shown at a cell (0 when none or not built).</summary>
+        public int GetShownBlockerLayers(GridPosition position)
+        {
+            return _blockerLayers != null && IsInside(position) ? _blockerLayers[position.X, position.Y] : 0;
+        }
 
         private readonly struct MoveTween
         {
@@ -66,9 +90,9 @@ namespace JewelForge.Gameplay
 
         public void Initialize(TileTheme theme, AnimationSettings animation)
         {
-            if (tilePrefab == null || cellPrefab == null)
+            if (tilePrefab == null || cellPrefab == null || blockerPrefab == null || flashPrefab == null)
             {
-                throw new InvalidOperationException($"{name}: tile and cell prefabs must be assigned.");
+                throw new InvalidOperationException($"{name}: tile, cell, blocker and flash prefabs must be assigned.");
             }
 
             _theme = theme != null ? theme : throw new ArgumentNullException(nameof(theme));
@@ -78,6 +102,7 @@ namespace JewelForge.Gameplay
             {
                 _cellRoot = CreateChild("Cells");
                 _tileRoot = CreateChild("Tiles");
+                _effectRoot = CreateChild("Effects");
             }
 
             _pool ??= new ObjectPool<TileView>(
@@ -98,11 +123,14 @@ namespace JewelForge.Gameplay
             if (_theme == null) throw new InvalidOperationException($"{name}: call Initialize before Build.");
 
             SetSelection(null);
+            HideHint();
             ReleaseAllViews();
+            StopEffects();
 
             _layout = new BoardLayout(board.Width, board.Height, cellSize);
             _grid = new TileView[board.Width, board.Height];
             RebuildCells();
+            RebuildBlockers(board);
             if (frame != null)
             {
                 frame.drawMode = SpriteDrawMode.Sliced;
@@ -135,10 +163,40 @@ namespace JewelForge.Gameplay
         /// <summary>The gem currently shown at a cell (null when empty or not built).</summary>
         public TileView GetViewAt(GridPosition position)
         {
-            bool inside = _grid != null
-                          && position.X >= 0 && position.X < _layout.Width
-                          && position.Y >= 0 && position.Y < _layout.Height;
-            return inside ? _grid[position.X, position.Y] : null;
+            return IsInside(position) ? _grid[position.X, position.Y] : null;
+        }
+
+        /// <summary>Pulses the two gems of a suggested move until <see cref="HideHint"/> or the next swap.</summary>
+        public void ShowHint(SwapMove move)
+        {
+            HideHint();
+            _hintA = GetViewAt(move.From);
+            _hintB = GetViewAt(move.To);
+            if (_hintA == null || _hintB == null)
+            {
+                HideHint();
+                return;
+            }
+
+            _hintStartTime = Time.time;
+        }
+
+        public void HideHint()
+        {
+            if (_hintA != null && _hintA != _selectedView) _hintA.SetScaleFactor(1f);
+            if (_hintB != null && _hintB != _selectedView) _hintB.SetScaleFactor(1f);
+            _hintA = null;
+            _hintB = null;
+        }
+
+        private void Update()
+        {
+            if (_hintA == null) return;
+
+            float phase = (Time.time - _hintStartTime) * _animation.hintPulseFrequency * Mathf.PI * 2f;
+            float factor = 1f + _animation.hintPulseAmplitude * (0.5f - 0.5f * Mathf.Cos(phase));
+            _hintA.SetScaleFactor(factor);
+            _hintB.SetScaleFactor(factor);
         }
 
         public Vector3 GetCellWorldPosition(GridPosition position)
@@ -148,6 +206,7 @@ namespace JewelForge.Gameplay
 
         public void SetSelection(GridPosition? position)
         {
+            if (position.HasValue) HideHint();
             if (_selectedView != null)
             {
                 _selectedView.SetScaleFactor(1f);
@@ -174,6 +233,7 @@ namespace JewelForge.Gameplay
             if (!result.RequiresPlayback) yield break;
 
             SetSelection(null);
+            HideHint();
             GridPosition from = result.Move.From;
             GridPosition to = result.Move.To;
 
@@ -212,6 +272,8 @@ namespace JewelForge.Gameplay
 
         private IEnumerator PlayCascadeStep(CascadeStep step)
         {
+            if (step.Activations.Count > 0) yield return AnimateActivations(step.Activations);
+
             _clearing.Clear();
             foreach (TilePlacement cleared in step.Cleared)
             {
@@ -222,6 +284,11 @@ namespace JewelForge.Gameplay
             yield return AnimateClear(_clearing);
             foreach (TileView view in _clearing) _pool.Release(view);
             _clearing.Clear();
+
+            if (step.BlockerHits.Count > 0 || step.Created.Count > 0)
+            {
+                yield return AnimateBlockersAndCreated(step.BlockerHits, step.Created);
+            }
 
             _tweens.Clear();
             foreach (TileMove fall in step.Gravity.Falls)
@@ -340,10 +407,168 @@ namespace JewelForge.Gameplay
             return Mathf.Max(_animation.minFallDuration, _animation.fallDurationPerCell * cells);
         }
 
+        /// <summary>
+        /// Flashes every cell each activation clears, sweeping outwards from the special gem, so the
+        /// player can read which gem fired and how far it reached.
+        /// </summary>
+        private IEnumerator AnimateActivations(IReadOnlyList<SpecialActivation> activations)
+        {
+            var flashes = new List<(SpriteRenderer renderer, float delay)>();
+            var flashed = new HashSet<GridPosition>();
+            float longestDelay = 0f;
+            foreach (SpecialActivation activation in activations)
+            {
+                Color accent = _theme.GetAccent(activation.Source);
+                foreach (GridPosition cell in activation.Area)
+                {
+                    if (!flashed.Add(cell)) continue;
+
+                    int distance = Mathf.Abs(cell.X - activation.Origin.X) + Mathf.Abs(cell.Y - activation.Origin.Y);
+                    float delay = distance * _animation.activationSweepPerCell;
+                    longestDelay = Mathf.Max(longestDelay, delay);
+                    SpriteRenderer flash = GetFlash();
+                    flash.transform.localPosition = _layout.ToLocal(cell);
+                    flash.color = new Color(accent.r, accent.g, accent.b, 0f);
+                    flashes.Add((flash, delay));
+                }
+            }
+
+            float duration = _animation.activationFlashDuration;
+            float elapsed = 0f;
+            while (elapsed < longestDelay + duration)
+            {
+                elapsed += Time.deltaTime;
+                foreach ((SpriteRenderer flash, float delay) in flashes)
+                {
+                    float t = Mathf.Clamp01((elapsed - delay) / duration);
+                    Color color = flash.color;
+                    color.a = t <= 0f ? 0f : 1f - Easing.InQuad(t);
+                    flash.color = color;
+                }
+
+                yield return null;
+            }
+
+            StopEffects();
+        }
+
+        /// <summary>Updates hit blockers (destroyed ones fade out) and pops in newly created special gems.</summary>
+        private IEnumerator AnimateBlockersAndCreated(IReadOnlyList<BlockerHit> hits, IReadOnlyList<TilePlacement> created)
+        {
+            _fadingBlockers.Clear();
+            foreach (BlockerHit hit in hits)
+            {
+                SpriteRenderer blocker = _blockers[hit.Position.X, hit.Position.Y];
+                _blockerLayers[hit.Position.X, hit.Position.Y] = hit.RemainingLayers;
+                if (blocker == null) continue;
+
+                if (hit.IsDestroyed)
+                {
+                    _fadingBlockers.Add(blocker);
+                    _blockers[hit.Position.X, hit.Position.Y] = null;
+                }
+                else
+                {
+                    blocker.color = BlockerColor(hit.RemainingLayers);
+                }
+            }
+
+            _createdViews.Clear();
+            foreach (TilePlacement placement in created)
+            {
+                TileView view = SpawnView(placement.Tile, placement.Position, _layout.ToLocal(placement.Position));
+                view.SetScaleFactor(0f);
+                _createdViews.Add(view);
+            }
+
+            float duration = _animation.specialSpawnDuration;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                foreach (TileView view in _createdViews) view.SetScaleFactor(Easing.OutBack(t));
+                foreach (SpriteRenderer blocker in _fadingBlockers)
+                {
+                    Color color = blocker.color;
+                    color.a = Mathf.Min(color.a, 1f - t);
+                    blocker.color = color;
+                    blocker.transform.localScale = Vector3.one * Mathf.Lerp(1f, 1.25f, t);
+                }
+
+                yield return null;
+            }
+
+            foreach (TileView view in _createdViews) view.SetScaleFactor(1f);
+            foreach (SpriteRenderer blocker in _fadingBlockers) Destroy(blocker.gameObject);
+            _createdViews.Clear();
+            _fadingBlockers.Clear();
+        }
+
+        private SpriteRenderer GetFlash()
+        {
+            foreach (SpriteRenderer flash in _flashPool)
+            {
+                if (!flash.gameObject.activeSelf)
+                {
+                    flash.gameObject.SetActive(true);
+                    return flash;
+                }
+            }
+
+            SpriteRenderer created = Instantiate(flashPrefab, _effectRoot);
+            _flashPool.Add(created);
+            return created;
+        }
+
+        private void StopEffects()
+        {
+            foreach (SpriteRenderer flash in _flashPool) flash.gameObject.SetActive(false);
+        }
+
+        private Color BlockerColor(int layers)
+        {
+            if (blockerLayerColors == null || blockerLayerColors.Length == 0) return Color.white;
+            return blockerLayerColors[Mathf.Clamp(layers - 1, 0, blockerLayerColors.Length - 1)];
+        }
+
+        private void RebuildBlockers(Board board)
+        {
+            if (_blockers != null)
+            {
+                foreach (SpriteRenderer blocker in _blockers)
+                {
+                    if (blocker != null) Destroy(blocker.gameObject);
+                }
+            }
+
+            _blockers = new SpriteRenderer[board.Width, board.Height];
+            _blockerLayers = new int[board.Width, board.Height];
+            foreach (GridPosition position in board.AllPositions())
+            {
+                int layers = board.GetBlockerLayers(position);
+                _blockerLayers[position.X, position.Y] = layers;
+                if (layers == 0) continue;
+
+                SpriteRenderer blocker = Instantiate(blockerPrefab, _cellRoot);
+                blocker.transform.localPosition = _layout.ToLocal(position);
+                blocker.color = BlockerColor(layers);
+                blocker.name = $"Blocker {position.X},{position.Y}";
+                _blockers[position.X, position.Y] = blocker;
+            }
+        }
+
+        private bool IsInside(GridPosition position)
+        {
+            return _grid != null
+                   && position.X >= 0 && position.X < _layout.Width
+                   && position.Y >= 0 && position.Y < _layout.Height;
+        }
+
         private TileView SpawnView(Tile tile, GridPosition position, Vector3 localPosition)
         {
             TileView view = _pool.Get();
-            view.Bind(tile, _theme.GetSprite(tile.Type), tileScale);
+            view.Bind(tile, _theme.GetSprite(tile), _theme.GetOverlay(tile.Special), tileScale);
             view.transform.localPosition = localPosition;
             _viewsById[tile.Id] = view;
             _grid[position.X, position.Y] = view;

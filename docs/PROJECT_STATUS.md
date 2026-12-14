@@ -2,8 +2,45 @@
 
 _Last updated: 2026-12-14_
 
-**Current phase:** Phase 4 — Visual Polish & Game Feel — **complete**.
-**Next:** Phase 5 — Performance, Testing, Android/Windows/Web Builds (not started).
+**Current phase:** Phases 5 and 6 (builds, verification, publication preparation) — merged and **closed**,
+with the gaps listed below. No profiler data was obtained.
+**Next:** no further development is planned. The repository has not been pushed yet.
+
+## Phases 5-6 deliverables
+
+| Area | Status |
+|---|---|
+| Release builds for Windows, Android (APK) and Web; Windows development build | Done |
+| Web saves: automatic IndexedDB synchronisation enabled by a build post-process | Fixed (progress was lost on reload) |
+| Android frame rate set to 60 (the player defaulted to 30) | Fixed |
+| Level grid clipped on 20:9 phones: the portrait canvas now expands | Fixed, with a PlayMode regression test |
+| Application identifier `com.jewelforge.jewelforge` | Done |
+| README, architecture notes, asset licences, status | Done |
+| Profiling (CPU, GC, draw calls, memory) | **Not done** |
+| Sprite atlas, Build Profiles, CI, demo video/GIF, hosted Web build, final code review, tagged release | Dropped to close the project |
+
+## Phases 5-6 verification (2026-12-14)
+
+| Check | Result |
+|---|---|
+| EditMode tests (`JewelForge.Tests.EditMode`), final code | **265 / 265 passed** |
+| PlayMode tests (`JewelForge.Tests.PlayMode`), final code | **23 / 23 passed** (22 + 1 new portrait layout test) |
+| Windows release build | Succeeded: 0 errors, 0 warnings, 104.8 MB |
+| Windows development build | Succeeded: 0 errors, 0 warnings, 179.1 MB |
+| Web release build | Succeeded: 0 errors, 3 warnings (not analysed), 11.6 MB |
+| Android release APK | Succeeded: 0 errors, 3 warnings (not analysed), 34.5 MB file |
+| Web build, headless Chrome on the development PC | Level 1 won, Next opened level 2; progress and the music setting survived a page reload; no console errors |
+| Android APK, emulator (1080x2400) | Tap and swipe moves; level 1 won with an earlier APK and still saved after installing the final one; level grid shows all three columns; frame time 16.7 ms (60 FPS) |
+| Windows release build, isolated test copy | Boot, level selection, level 1 opened, settings written to disk, first swap applied |
+| Saves | Windows player checks used a separate product name (and save folder); the player's `progress.json` matches its backup |
+
+### Not verified
+
+- **Profiler:** the single session captured only start-up frames and the input driver lost window
+  focus before the first move, so there are no CPU, GC allocation, draw call or memory figures.
+- **Windows player:** winning a level, moving to the next one and saving progress were not
+  completed in a build (the save code is covered by PlayMode tests).
+- No physical Android device and no mobile browser was used; audio was not judged by ear.
 
 ## Environment
 
@@ -51,10 +88,12 @@ avoids an Asset Store dependency).
 - No Audio Mixer asset (mixers cannot be created from code): music and sound are on/off only.
 - No pause screen. The font is the stock TMP LiberationSans with an outline and shadow material.
 - Win confetti is drawn in world space, so the game-over overlay partly dims it.
-- Android and Web builds were not produced (planned for Phase 5); the Windows build was last
-  verified in Phase 1 and was not rebuilt since.
-- On-device touch input has not been tested; touch goes through the same `<Pointer>` bindings
-  as the mouse, which were exercised in the Editor.
+- The APK is signed with the debug keystore: fine for sideloading, not for a store.
+- The Web build is Brotli-compressed without a decompression fallback: the server must send
+  `Content-Encoding: br`. Hosts that cannot (for example GitHub Pages) need the fallback enabled.
+- Touch input was tested in the Android emulator only, not on a physical device.
+- Builds and Play Mode can write glyphs into or clear the dynamic TMP font asset
+  (`LiberationSans SDF.asset`); discard that change before committing.
 - Simulated win rates and difficulty labels come from scripted policies (random and greedy hint);
   they rank levels but are not real-player win rates, and no check proves a level solvable.
   Levels 2-15 are labelled Hard or Very hard *for the greedy policy*; play-testing with people
@@ -62,8 +101,8 @@ avoids an Asset Store dependency).
 - Only wins are saved; a loss records nothing (no attempt counter or best score for lost games).
 - The save file is a plain JSON file on the device: it is not protected against editing (values
   are only sanitised). Cloud save and multiple profiles are not supported.
-- Safe saves use `File.Replace`; this was verified only on Windows (Editor). Other platforms,
-  especially Web, need checking with their builds in Phase 5.
+- Safe saves use `File.Replace`; saving and reloading was checked in the Windows Editor, the Web
+  build and the Android emulator.
 - Blockers are overlay-type (ice) only and boards are rectangular; board masks, new blocker types
   and special gems as starting tiles were left out on purpose.
 - The HUD's goal counters and score update when a swap is resolved by the domain, so they can

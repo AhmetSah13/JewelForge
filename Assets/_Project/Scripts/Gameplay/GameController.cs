@@ -13,6 +13,8 @@ namespace JewelForge.Gameplay
     /// </summary>
     public sealed class GameController : MonoBehaviour
     {
+        private const int AndroidFrameRate = 60;
+
         [SerializeField] private GameConfig config;
         [SerializeField] private BoardView boardView;
         [SerializeField] private BoardInputHandler inputHandler;
@@ -66,6 +68,9 @@ namespace JewelForge.Gameplay
                 enabled = false;
                 return;
             }
+
+            // Android otherwise caps the player at 30 FPS. Other platforms keep their default (vSync or the browser).
+            if (Application.platform == RuntimePlatform.Android) Application.targetFrameRate = AndroidFrameRate;
 
             _session = new GameSession(config.CreateSessionSettings(_levelIndex));
             boardView.Initialize(config.TileTheme, config.Animation);

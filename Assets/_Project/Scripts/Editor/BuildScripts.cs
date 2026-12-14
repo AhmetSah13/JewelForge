@@ -17,6 +17,30 @@ namespace JewelForge.Editor
             return Build(BuildTarget.StandaloneWindows64, location, BuildOptions.Development);
         }
 
+        [MenuItem("JewelForge/Build/Windows (Release)")]
+        public static string BuildWindowsRelease()
+        {
+            string location = Path.Combine(BuildRoot, "WindowsRelease", "JewelForge.exe");
+            return Build(BuildTarget.StandaloneWindows64, location, BuildOptions.None);
+        }
+
+        /// <summary>Signed with the debug keystore unless a release keystore is set in Player Settings.</summary>
+        [MenuItem("JewelForge/Build/Android APK (Release)")]
+        public static string BuildAndroidRelease()
+        {
+            EditorUserBuildSettings.buildAppBundle = false;
+            string location = Path.Combine(BuildRoot, "Android", "JewelForge.apk");
+            return Build(BuildTarget.Android, location, BuildOptions.None);
+        }
+
+        /// <summary>The output is Brotli-compressed: the web server must send "Content-Encoding: br".</summary>
+        [MenuItem("JewelForge/Build/Web (Release)")]
+        public static string BuildWebRelease()
+        {
+            string location = Path.Combine(BuildRoot, "Web");
+            return Build(BuildTarget.WebGL, location, BuildOptions.None);
+        }
+
         private static string Build(BuildTarget target, string locationPathName, BuildOptions options)
         {
             var buildOptions = new BuildPlayerOptions

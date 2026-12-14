@@ -123,6 +123,22 @@ namespace JewelForge.Gameplay.Tests
             Assert.AreEqual(0f, fitter.Insets.Left, 1e-4f);
         }
 
+        [UnityTest]
+        public IEnumerator PortraitLayout_NeverMakesTheCanvasNarrowerThanItsReference()
+        {
+            var layout = Object.FindAnyObjectByType<ResponsiveLayout>();
+            var scaler = layout.GetComponent<UnityEngine.UI.CanvasScaler>();
+
+            // Tall phones (20:9) otherwise lose width and clip the three-column level grid.
+            layout.ApplyLayout(landscape: false);
+            yield return null;
+            Assert.AreEqual(UnityEngine.UI.CanvasScaler.ScreenMatchMode.Expand, scaler.screenMatchMode);
+
+            layout.ApplyLayout(landscape: true);
+            yield return null;
+            Assert.AreEqual(UnityEngine.UI.CanvasScaler.ScreenMatchMode.MatchWidthOrHeight, scaler.screenMatchMode);
+        }
+
         private IEnumerator WaitForPlayback()
         {
             float deadline = Time.realtimeSinceStartup + TimeoutSeconds;

@@ -10,8 +10,14 @@ and an automated content pipeline.
   <img src="docs/images/gameplay-landscape.png" width="480" alt="JewelForge gameplay, landscape">
 </p>
 
-> **Status:** Phase 4 (visual polish, audio, effects, settings and landscape layout) is complete. See
-> [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status:** playable and complete as a portfolio project, with builds for Windows, Android and Web.
+> What was and was not verified is listed in [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
+
+| Verified on the final code (2026-12-14) | Result |
+|---|---|
+| EditMode tests | 265 / 265 passed |
+| PlayMode tests | 23 / 23 passed |
+| Windows, Android and Web builds | Succeeded, 0 errors |
 
 ## Features
 
@@ -128,8 +134,20 @@ unity command test run --mode playmode --async-tests true --filter-type assembly
 
 ### Building
 
-**JewelForge > Build > Windows (Development)** writes `Builds/Windows/JewelForge.exe`.
-Android and Web builds are planned for Phase 5.
+The **JewelForge > Build** menu writes to `Builds/` (git-ignored). Android and Web need the matching
+Unity platform modules.
+
+| Menu item | Output |
+|---|---|
+| Windows (Development) | `Builds/Windows/JewelForge.exe` |
+| Windows (Release) | `Builds/WindowsRelease/JewelForge.exe` |
+| Android APK (Release) | `Builds/Android/JewelForge.apk`, debug-signed unless a release keystore is set |
+| Web (Release) | `Builds/Web/`; the server must send `Content-Encoding: br` for `.br` files |
+
+### Known limitations
+
+No profiling figures have been collected, and the game has not been tried on a physical phone or in
+a mobile browser. The full list is in [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md#known-limitations).
 
 ## Project layout
 

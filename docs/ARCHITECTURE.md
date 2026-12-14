@@ -240,9 +240,18 @@ switches levels without re-wiring events.
   Board input is locked while the panel is open. Both stores write through `AtomicFile`.
 - **Layout:** `ResponsiveLayout` applies portrait or landscape HUD rectangles written by the content
   builder. `BoardFraming` classifies the HUD panels as top/bottom bars or side columns and fits the
-  board into the free area; `BackgroundFitter` keeps the backdrop covering the view.
+  board into the free area; `BackgroundFitter` keeps the backdrop covering the view. In portrait the
+  canvas scaler uses `Expand`, so tall phones keep the full reference width.
 - **Camera shake:** the camera is a child of a `CameraRig` that `CameraShake` moves, so the fitter
   (which sets the camera's local position) and the shake do not overwrite each other.
+
+## Platform builds
+
+`BuildScripts` holds the menu entry points. Two platform differences are handled explicitly:
+
+- **Web:** `WebPersistencePostprocess` enables `autoSyncPersistentDataPath` in the generated
+  `index.html`; without it, saves are lost on reload. The build fails if the line is missing.
+- **Android:** `GameController` sets a 60 FPS target; the player otherwise runs at 30.
 
 ## Editor tooling
 

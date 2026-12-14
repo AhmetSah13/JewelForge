@@ -45,15 +45,16 @@ boards), new blocker types and special gems as starting tiles.
 Game economy (soft currency, boosters, shop) was removed from this phase by request and is not
 scheduled. Audio uses on/off switches instead of mixer groups.
 
-## Phase 5 — Performance, Testing, Android/Windows/Web Builds
+## Phases 5-6 — Builds, Verification and Publication ✅ (reduced scope)
 
-- Profiling (CPU, GC allocations during cascades, draw calls), sprite atlas
-- Build profiles and automated builds for Android, Windows and Web
-- Mobile input/safe-area validation on device, Web load-time optimisation
-- CI pipeline running EditMode/PlayMode tests and builds
+Merged to close the project.
 
-## Phase 6 — GitHub Publication & Gameplay Demo
+- Build menu entries for Windows, Android and Web; platform fixes for Web saves, Android frame
+  rate and tall-screen layout
+- README, screenshots, architecture overview, licences and verified test results
 
-- Public repository with README, screenshots, GIFs and architecture overview
-- Gameplay demo video and a playable Web build
-- Final code review pass and tagged release
+## Not scheduled
+
+Dropped or not achieved: profiling figures, sprite atlas, Build Profiles, CI, validation on a
+physical device, Web load-time optimisation, demo video and GIFs, hosted Web build, final code
+review and tagged release.

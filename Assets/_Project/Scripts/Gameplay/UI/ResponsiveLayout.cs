@@ -7,6 +7,8 @@ namespace JewelForge.Gameplay
     /// Switches HUD rectangles between a portrait arrangement (bars above and below the board) and a
     /// landscape one (a side column), whenever the screen's orientation changes. The presets are
     /// data written by the content builder, so both layouts are reproducible and reviewable.
+    /// In portrait the canvas expands instead of averaging width and height, so screens taller than
+    /// the reference resolution keep its full width.
     /// </summary>
     public sealed class ResponsiveLayout : MonoBehaviour
     {
@@ -69,6 +71,13 @@ namespace JewelForge.Gameplay
         {
             IsLandscape = landscape;
             _applied = true;
+            if (TryGetComponent(out UnityEngine.UI.CanvasScaler scaler))
+            {
+                scaler.screenMatchMode = landscape
+                    ? UnityEngine.UI.CanvasScaler.ScreenMatchMode.MatchWidthOrHeight
+                    : UnityEngine.UI.CanvasScaler.ScreenMatchMode.Expand;
+            }
+
             foreach (Entry entry in entries)
             {
                 if (entry.target == null) continue;

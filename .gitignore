@@ -75,3 +75,10 @@ desktop.ini
 # Local secrets
 .env
 .env.*
+
+# Unity/Gradle temporary build folder
+.utmp/
+
+# Local tool metadata
+.claude/
+.playwright-mcp/

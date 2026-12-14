@@ -20,6 +20,9 @@ namespace JewelForge.Gameplay
             public GameObject root;
             public UnityEngine.UI.Image icon;
             public TMP_Text count;
+            [Tooltip("Check mark shown instead of the icon once the goal is complete.")]
+            public GameObject doneMark;
+            public PunchScale punch;
         }
 
         private const string GoalDoneLabel = "Done";
@@ -30,6 +33,12 @@ namespace JewelForge.Gameplay
         [SerializeField] private TMP_Text movesText;
         [Tooltip("Fill bar for score-goal progress; its anchorMax.x is driven from 0 to 1. Its parent is hidden without a score goal.")]
         [SerializeField] private RectTransform progressFill;
+        [SerializeField] private PunchScale movesPunch;
+        [SerializeField] private PunchScale scorePunch;
+        [Tooltip("Moves left at which the counter turns to the warning colour and pulses on every move.")]
+        [SerializeField, Min(0)] private int lowMovesThreshold = 5;
+        [SerializeField] private Color movesNormalColor = Color.white;
+        [SerializeField] private Color movesWarningColor = new Color(1f, 0.42f, 0.42f, 1f);
 
         [Header("Goals")]
         [SerializeField] private GoalChip[] goalChips = Array.Empty<GoalChip>();
@@ -43,6 +52,7 @@ namespace JewelForge.Gameplay
         [SerializeField] private TMP_Text seedText;
         [SerializeField] private TMP_Text levelText;
         [SerializeField] private UnityEngine.UI.Button levelsButton;
+        [SerializeField] private UnityEngine.UI.Button settingsButton;
 
         [Header("Game over")]
         [SerializeField] private GameObject gameOverPanel;
@@ -58,6 +68,9 @@ namespace JewelForge.Gameplay
         [SerializeField] private UnityEngine.UI.Button gameOverLevelsButton;
         [Tooltip("Horizontal distance between the centres of neighbouring game-over buttons.")]
         [SerializeField, Min(0f)] private float gameOverButtonSpacing = 290f;
+        [Tooltip("Seconds between the stars popping in on the game-over card.")]
+        [SerializeField, Min(0f)] private float starRevealInterval = 0.35f;
+        [SerializeField, Min(0.01f)] private float starRevealDuration = 0.3f;
 
         [Header("Feel")]
         [Tooltip("Seconds for the score counter to roll up to a new value.")]
@@ -69,12 +82,17 @@ namespace JewelForge.Gameplay
         private float _displayedScore;
         private float _rollSpeed;
         private bool _hasNextLevel;
+        private int _moves = -1;
+        private Coroutine _starReveal;
 
         /// <summary>Restart from the bottom bar or "Retry" on the game-over card.</summary>
         public event Action RestartRequested;
         public event Action NextLevelRequested;
         /// <summary>Open the level selection screen.</summary>
         public event Action LevelsRequested;
+        public event Action SettingsRequested;
+        /// <summary>An earned star finished popping in on the game-over card (index 0-2).</summary>
+        public event Action<int> StarRevealed;
 
         public int DisplayedScore => Mathf.RoundToInt(_displayedScore);
         public bool IsGameOverVisible => gameOverPanel != null && gameOverPanel.activeSelf;
@@ -88,6 +106,7 @@ namespace JewelForge.Gameplay
         public UnityEngine.UI.Button GameOverNextButton => gameOverNextButton;
         public UnityEngine.UI.Button GameOverLevelsButton => gameOverLevelsButton;
         public UnityEngine.UI.Button LevelsButton => levelsButton;
+        public UnityEngine.UI.Button SettingsButton => settingsButton;
 
         /// <summary>Text currently shown on each visible goal chip, in goal order (for tests and tools).</summary>
         public IReadOnlyList<string> GoalLabels
@@ -111,6 +130,7 @@ namespace JewelForge.Gameplay
             AddListener(gameOverNextButton, OnNextClicked);
             AddListener(levelsButton, OnLevelsClicked);
             AddListener(gameOverLevelsButton, OnLevelsClicked);
+            AddListener(settingsButton, OnSettingsClicked);
             HideGameOver();
         }
 
@@ -121,6 +141,7 @@ namespace JewelForge.Gameplay
             RemoveListener(gameOverNextButton, OnNextClicked);
             RemoveListener(levelsButton, OnLevelsClicked);
             RemoveListener(gameOverLevelsButton, OnLevelsClicked);
+            RemoveListener(settingsButton, OnSettingsClicked);
         }
 
         private void Update()
@@ -147,6 +168,7 @@ namespace JewelForge.Gameplay
             }
             else
             {
+                if (scorePunch != null) scorePunch.Play(0.12f);
                 _rollSpeed = Mathf.Max(1f, (score - _displayedScore) / scoreRollDuration);
             }
 
@@ -155,7 +177,16 @@ namespace JewelForge.Gameplay
 
         public void SetMoves(int moves)
         {
-            if (movesText != null) movesText.text = moves.ToString(CultureInfo.InvariantCulture);
+            bool low = moves <= lowMovesThreshold;
+            if (movesText != null)
+            {
+                movesText.text = moves.ToString(CultureInfo.InvariantCulture);
+                movesText.color = low ? movesWarningColor : movesNormalColor;
+            }
+
+            // Pulse when a move is spent while few are left (not when a level starts).
+            if (low && moves < _moves && movesPunch != null) movesPunch.Play(0.22f);
+            _moves = moves;
         }
 
         public void SetSeed(int seed)
@@ -187,10 +218,15 @@ namespace JewelForge.Gameplay
                 GoalProgress progress = goals[i];
                 if (progress.Goal.Kind == GoalKind.Score) _targetScore = progress.Target;
                 if (chip.icon != null) chip.icon.sprite = GoalIcon(progress.Goal);
+                if (chip.doneMark != null) chip.doneMark.SetActive(progress.IsComplete);
                 if (chip.count != null)
                 {
-                    chip.count.text = progress.IsComplete ? GoalDoneLabel : progress.Remaining.ToString("N0", CultureInfo.InvariantCulture);
+                    string label = progress.IsComplete ? GoalDoneLabel : progress.Remaining.ToString("N0", CultureInfo.InvariantCulture);
+                    // Acknowledge progress, but not the reset when a level starts (the remaining amount goes up then).
+                    bool progressed = chip.count.text != label && (progress.IsComplete || progress.Remaining < progress.Target);
+                    chip.count.text = label;
                     chip.count.color = progress.IsComplete ? goalDoneColor : goalTextColor;
+                    if (progressed && chip.punch != null) chip.punch.Play(progress.IsComplete ? 0.25f : 0.14f);
                 }
             }
 
@@ -234,7 +270,12 @@ namespace JewelForge.Gameplay
                 if (gameOverStars[i] == null) continue;
                 gameOverStars[i].gameObject.SetActive(won);
                 gameOverStars[i].color = i < ShownStars ? starEarnedColor : starMissingColor;
+                // Earned stars pop in one after another; missing ones are shown dimmed straight away.
+                gameOverStars[i].transform.localScale = i < ShownStars ? Vector3.zero : Vector3.one;
             }
+
+            if (_starReveal != null) StopCoroutine(_starReveal);
+            _starReveal = ShownStars > 0 ? StartCoroutine(RevealStars(ShownStars)) : null;
 
             bool offerNext = won && _hasNextLevel && gameOverNextButton != null;
             if (gameOverNextButton != null) gameOverNextButton.gameObject.SetActive(offerNext);
@@ -243,7 +284,36 @@ namespace JewelForge.Gameplay
 
         public void HideGameOver()
         {
+            if (_starReveal != null) StopCoroutine(_starReveal);
+            _starReveal = null;
             if (gameOverPanel != null) gameOverPanel.SetActive(false);
+        }
+
+        private System.Collections.IEnumerator RevealStars(int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                float wait = starRevealInterval;
+                while (wait > 0f)
+                {
+                    wait -= Time.unscaledDeltaTime;
+                    yield return null;
+                }
+
+                Transform star = gameOverStars[i] != null ? gameOverStars[i].transform : null;
+                float elapsed = 0f;
+                while (star != null && elapsed < starRevealDuration)
+                {
+                    elapsed += Time.unscaledDeltaTime;
+                    star.localScale = Vector3.one * Easing.OutBack(Mathf.Clamp01(elapsed / starRevealDuration));
+                    yield return null;
+                }
+
+                if (star != null) star.localScale = Vector3.one;
+                StarRevealed?.Invoke(i);
+            }
+
+            _starReveal = null;
         }
 
         private Sprite GoalIcon(LevelGoal goal)
@@ -288,6 +358,7 @@ namespace JewelForge.Gameplay
         private void OnRestartClicked() => RestartRequested?.Invoke();
         private void OnNextClicked() => NextLevelRequested?.Invoke();
         private void OnLevelsClicked() => LevelsRequested?.Invoke();
+        private void OnSettingsClicked() => SettingsRequested?.Invoke();
 
         private static void AddListener(UnityEngine.UI.Button button, UnityEngine.Events.UnityAction action)
         {

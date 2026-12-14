@@ -15,22 +15,22 @@ MonoBehaviour:
   entries:
   - displayName: Ember
     sprite: {fileID: 21300000, guid: 11e7afd26d9d8b04fb4d6bad14bef3c1, type: 3}
-    accent: {r: 0.9019608, g: 0.22352941, b: 0.27450982, a: 1}
+    accent: {r: 0.9411765, g: 0.1882353, b: 0.30980393, a: 1}
   - displayName: Amber
     sprite: {fileID: 21300000, guid: 68890c2c2e53b804a86833e24883b3a0, type: 3}
-    accent: {r: 1, g: 0.7176471, b: 0.011764706, a: 1}
+    accent: {r: 1, g: 0.69803923, b: 0.10980392, a: 1}
   - displayName: Leaf
     sprite: {fileID: 21300000, guid: a6bf4495087addc4bb8049e314fed771, type: 3}
-    accent: {r: 0.1764706, g: 0.7764706, b: 0.3254902, a: 1}
+    accent: {r: 0.13333334, g: 0.77254903, b: 0.36862746, a: 1}
   - displayName: Tide
     sprite: {fileID: 21300000, guid: 8948af7818dd3c74aa0e3d4908a436ab, type: 3}
-    accent: {r: 0.22745098, g: 0.5254902, b: 1, a: 1}
+    accent: {r: 0.18431373, g: 0.49019608, b: 1, a: 1}
   - displayName: Orchid
     sprite: {fileID: 21300000, guid: c983c245771440f49830cde1d4c5c64c, type: 3}
-    accent: {r: 0.6156863, g: 0.30588236, b: 0.8666667, a: 1}
+    accent: {r: 0.63529414, g: 0.3019608, b: 0.9411765, a: 1}
   - displayName: Frost
     sprite: {fileID: 21300000, guid: 174e4808deaac3b499a4e3081eb220f9, type: 3}
-    accent: {r: 0.5568628, g: 0.9254902, b: 0.9607843, a: 1}
+    accent: {r: 0.43529412, g: 0.8901961, b: 0.9411765, a: 1}
   rocketHorizontalOverlay: {fileID: 21300000, guid: bc8eba08e213fa9418dee2848c4167ab, type: 3}
   rocketVerticalOverlay: {fileID: 21300000, guid: bdd3061c103d49243b2b501b12100381, type: 3}
   bombOverlay: {fileID: 21300000, guid: 2a924079b9637f343ac10992afab5f52, type: 3}

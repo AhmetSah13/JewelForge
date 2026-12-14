@@ -35,13 +35,15 @@ Each phase ends with passing tests, a clean Console and an updated
 Left out of scope on purpose and not scheduled for a later phase: board masks (non-rectangular
 boards), new blocker types and special gems as starting tiles.
 
-## Phase 4 — UI, Animations, VFX, Audio & Game Economy
+## Phase 4 — Visual Polish & Game Feel ✅
 
-- Final art direction replacing generated placeholder gems
-- Juice: particles on clears, screen shake for big combos, score popups, tweened UI
-- Landscape-specific HUD layout for desktop and web
-- Audio (SFX, music, mixer groups), settings menu
-- Soft currency, boosters and a simple shop (no real-money purchases planned)
+- Final procedural art direction replacing the placeholder gems
+- Juice: particles, camera shake, score and combo popups, tweened UI, star reveal
+- Landscape HUD and level-grid layout for desktop and web
+- Procedural sound effects and music, settings menu
+
+Game economy (soft currency, boosters, shop) was removed from this phase by request and is not
+scheduled. Audio uses on/off switches instead of mixer groups.
 
 ## Phase 5 — Performance, Testing, Android/Windows/Web Builds
 

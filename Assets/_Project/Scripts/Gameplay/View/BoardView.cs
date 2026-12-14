@@ -61,6 +61,17 @@ namespace JewelForge.Gameplay
         private TileView _hintB;
         private float _hintStartTime;
 
+        /// <summary>A swap starts animating: true for the player's swap, false for the swap back after an invalid move.</summary>
+        public event Action<bool> SwapAnimating;
+        /// <summary>Special gems are about to fire (flashes start).</summary>
+        public event Action<IReadOnlyList<SpecialActivation>> ActivationsPlaying;
+        /// <summary>The gems of a cascade step start to clear.</summary>
+        public event Action<CascadeStep> StepClearing;
+        /// <summary>Blockers are hit and new special gems appear.</summary>
+        public event Action<IReadOnlyList<BlockerHit>, IReadOnlyList<TilePlacement>> BlockersAndCreatedPlaying;
+        /// <summary>The board starts to reshuffle after a deadlock.</summary>
+        public event Action<ShuffleResult> ShufflePlaying;
+
         public BoardLayout Layout => _layout;
         public int ActiveTileCount => _viewsById.Count;
         public float CellSize => cellSize;
@@ -237,11 +248,13 @@ namespace JewelForge.Gameplay
             GridPosition from = result.Move.From;
             GridPosition to = result.Move.To;
 
+            SwapAnimating?.Invoke(true);
             yield return AnimateSwap(from, to);
             SwapInGrid(from, to);
 
             if (!result.IsSuccess)
             {
+                SwapAnimating?.Invoke(false);
                 yield return AnimateSwap(from, to);
                 SwapInGrid(from, to);
                 yield break;
@@ -255,6 +268,7 @@ namespace JewelForge.Gameplay
 
             if (result.Shuffle != null)
             {
+                ShufflePlaying?.Invoke(result.Shuffle);
                 yield return PlayShuffle(result.Shuffle);
             }
         }
@@ -272,7 +286,11 @@ namespace JewelForge.Gameplay
 
         private IEnumerator PlayCascadeStep(CascadeStep step)
         {
-            if (step.Activations.Count > 0) yield return AnimateActivations(step.Activations);
+            if (step.Activations.Count > 0)
+            {
+                ActivationsPlaying?.Invoke(step.Activations);
+                yield return AnimateActivations(step.Activations);
+            }
 
             _clearing.Clear();
             foreach (TilePlacement cleared in step.Cleared)
@@ -281,12 +299,14 @@ namespace JewelForge.Gameplay
                 if (view != null) _clearing.Add(view);
             }
 
+            StepClearing?.Invoke(step);
             yield return AnimateClear(_clearing);
             foreach (TileView view in _clearing) _pool.Release(view);
             _clearing.Clear();
 
             if (step.BlockerHits.Count > 0 || step.Created.Count > 0)
             {
+                BlockersAndCreatedPlaying?.Invoke(step.BlockerHits, step.Created);
                 yield return AnimateBlockersAndCreated(step.BlockerHits, step.Created);
             }
 

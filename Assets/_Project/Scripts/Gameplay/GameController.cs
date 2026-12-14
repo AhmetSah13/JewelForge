@@ -19,9 +19,14 @@ namespace JewelForge.Gameplay
         [SerializeField] private HudView hud;
         [SerializeField] private LevelSelectView levelSelect;
         [SerializeField] private CameraFitter cameraFitter;
+        [SerializeField] private AudioDirector audioDirector;
+        [SerializeField] private BoardFeedback feedback;
+        [SerializeField] private SettingsView settingsView;
 
         private GameSession _session;
         private IProgressStore _progressStore;
+        private ISettingsStore _settingsStore;
+        private GameSettings _settings = new GameSettings();
         private PlayerProgress _progress = new PlayerProgress();
         private Coroutine _playback;
         private int _levelIndex;
@@ -39,10 +44,16 @@ namespace JewelForge.Gameplay
         public int LevelIndex => _levelIndex;
         public bool IsPlayingBack => _playback != null;
         public bool IsLevelSelectVisible => levelSelect.IsVisible;
+        public bool IsSettingsVisible => settingsView.IsVisible;
+        public SettingsView Settings => settingsView;
+        public AudioDirector Audio => audioDirector;
+        public BoardFeedback Feedback => feedback;
+        public GameSettings CurrentSettings => _settings.Clone();
 
         private void Awake()
         {
-            if (config == null || boardView == null || inputHandler == null || hud == null || levelSelect == null)
+            if (config == null || boardView == null || inputHandler == null || hud == null || levelSelect == null
+                || audioDirector == null || feedback == null || settingsView == null)
             {
                 Debug.LogError($"{name}: GameController is missing references; the game cannot start.", this);
                 enabled = false;
@@ -59,6 +70,7 @@ namespace JewelForge.Gameplay
             _session = new GameSession(config.CreateSessionSettings(_levelIndex));
             boardView.Initialize(config.TileTheme, config.Animation);
             hud.Initialize(config.TileTheme);
+            feedback.Bind(boardView, audioDirector, config.TileTheme);
 
             _session.GameStarted += OnGameStarted;
             _session.ScoreChanged += hud.SetScore;
@@ -67,10 +79,17 @@ namespace JewelForge.Gameplay
             _session.StateChanged += OnStateChanged;
             inputHandler.SwapRequested += OnSwapRequested;
             inputHandler.SelectionChanged += OnSelectionChanged;
-            hud.RestartRequested += RestartGame;
-            hud.NextLevelRequested += LoadNextLevel;
+            hud.RestartRequested += OnRestartClicked;
+            hud.NextLevelRequested += OnNextClicked;
             hud.LevelsRequested += OnLevelsRequested;
+            hud.SettingsRequested += OpenSettings;
+            hud.StarRevealed += OnStarRevealed;
             levelSelect.LevelChosen += OnLevelChosen;
+            levelSelect.SettingsRequested += OpenSettings;
+            settingsView.MusicToggled += OnMusicToggled;
+            settingsView.SoundToggled += OnSoundToggled;
+            settingsView.CloseRequested += CloseSettings;
+            settingsView.Hide();
         }
 
         private void Start()
@@ -79,12 +98,14 @@ namespace JewelForge.Gameplay
 
             // Tests and tools may inject a store before Start; the game uses the default save file.
             if (_progressStore == null) SetProgressStore(JsonProgressStore.CreateDefault());
+            if (_settingsStore == null) SetSettingsStore(JsonSettingsStore.CreateDefault());
+            audioDirector.PlayMusic();
             ShowLevelSelect();
         }
 
         private void Update()
         {
-            if (_session == null || _session.State != GameState.Idle || boardView.IsHintVisible || levelSelect.IsVisible) return;
+            if (_session == null || _session.State != GameState.Idle || boardView.IsHintVisible || levelSelect.IsVisible || settingsView.IsVisible) return;
 
             _idleTime += Time.deltaTime;
             if (_idleTime >= config.Animation.hintDelay) ShowHint();
@@ -101,10 +122,16 @@ namespace JewelForge.Gameplay
             _session.StateChanged -= OnStateChanged;
             inputHandler.SwapRequested -= OnSwapRequested;
             inputHandler.SelectionChanged -= OnSelectionChanged;
-            hud.RestartRequested -= RestartGame;
-            hud.NextLevelRequested -= LoadNextLevel;
+            hud.RestartRequested -= OnRestartClicked;
+            hud.NextLevelRequested -= OnNextClicked;
             hud.LevelsRequested -= OnLevelsRequested;
+            hud.SettingsRequested -= OpenSettings;
+            hud.StarRevealed -= OnStarRevealed;
             levelSelect.LevelChosen -= OnLevelChosen;
+            levelSelect.SettingsRequested -= OpenSettings;
+            settingsView.MusicToggled -= OnMusicToggled;
+            settingsView.SoundToggled -= OnSoundToggled;
+            settingsView.CloseRequested -= CloseSettings;
         }
 
         /// <summary>Switches where progress is loaded from and saved to, and reloads it (used by tests and tools).</summary>
@@ -206,9 +233,72 @@ namespace JewelForge.Gameplay
             boardView.SetSelection(selection);
         }
 
-        private void OnLevelsRequested() => ShowLevelSelect();
+        /// <summary>Switches where settings are loaded from and saved to, and applies them (used by tests and tools).</summary>
+        public void SetSettingsStore(ISettingsStore store)
+        {
+            _settingsStore = store ?? throw new ArgumentNullException(nameof(store));
+            _settings = _settingsStore.Load();
+            audioDirector.SetMusicEnabled(_settings.musicEnabled);
+            audioDirector.SetSfxEnabled(_settings.soundEnabled);
+            if (settingsView.IsVisible) settingsView.Show(_settings);
+        }
 
-        private void OnLevelChosen(int levelIndex) => PlayLevel(levelIndex);
+        public void OpenSettings()
+        {
+            audioDirector.Play(SoundId.Click);
+            boardView.HideHint();
+            settingsView.Show(_settings);
+            if (_session != null) UpdateInputLock();
+        }
+
+        public void CloseSettings()
+        {
+            audioDirector.Play(SoundId.Click);
+            settingsView.Hide();
+            _idleTime = 0f;
+            if (_session != null) UpdateInputLock();
+        }
+
+        private void OnMusicToggled(bool on)
+        {
+            _settings.musicEnabled = on;
+            audioDirector.SetMusicEnabled(on);
+            _settingsStore?.Save(_settings);
+        }
+
+        private void OnSoundToggled(bool on)
+        {
+            _settings.soundEnabled = on;
+            audioDirector.SetSfxEnabled(on);
+            audioDirector.Play(SoundId.Click);
+            _settingsStore?.Save(_settings);
+        }
+
+        private void OnStarRevealed(int index) => audioDirector.Play(SoundId.Star, 1f + 0.12f * index);
+
+        private void OnRestartClicked()
+        {
+            audioDirector.Play(SoundId.Click);
+            RestartGame();
+        }
+
+        private void OnNextClicked()
+        {
+            audioDirector.Play(SoundId.Click);
+            LoadNextLevel();
+        }
+
+        private void OnLevelsRequested()
+        {
+            audioDirector.Play(SoundId.Click);
+            ShowLevelSelect();
+        }
+
+        private void OnLevelChosen(int levelIndex)
+        {
+            audioDirector.Play(SoundId.Click);
+            PlayLevel(levelIndex);
+        }
 
         private IEnumerator PlayBack(SwapResult result)
         {
@@ -238,10 +328,15 @@ namespace JewelForge.Gameplay
                 int stars = _session.Stars;
                 bool improved = RecordWin(stars);
                 hud.ShowGameOver(true, _session.Score, stars, improved);
+                audioDirector.DuckMusic();
+                audioDirector.Play(SoundId.Win);
+                feedback.PlayWin();
             }
             else if (current == GameState.Lost)
             {
                 hud.ShowGameOver(false, _session.Score, 0, false);
+                audioDirector.DuckMusic();
+                audioDirector.Play(SoundId.Lose);
             }
         }
 
@@ -262,7 +357,7 @@ namespace JewelForge.Gameplay
 
         private void UpdateInputLock()
         {
-            inputHandler.IsLocked = _session.State != GameState.Idle || levelSelect.IsVisible;
+            inputHandler.IsLocked = _session.State != GameState.Idle || levelSelect.IsVisible || settingsView.IsVisible;
         }
     }
 }

@@ -9,6 +9,8 @@ namespace JewelForge.Gameplay
 
         public static float OutQuad(float t) => 1f - (1f - t) * (1f - t);
 
+        public static float OutCubic(float t) => 1f - Pow3(1f - t);
+
         public static float InOutCubic(float t)
         {
             return t < 0.5f ? 4f * t * t * t : 1f - Pow3(-2f * t + 2f) * 0.5f;

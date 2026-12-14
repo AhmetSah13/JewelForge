@@ -16,6 +16,10 @@ namespace JewelForge.Gameplay
         [SerializeField] private TMP_Text nameText;
         [SerializeField] private TMP_Text detailText;
         [SerializeField] private UnityEngine.UI.Image[] stars = Array.Empty<UnityEngine.UI.Image>();
+        [Tooltip("Shown instead of the number on a locked level.")]
+        [SerializeField] private GameObject lockIcon;
+        [Tooltip("Glow shown on the unlocked level that has not been won yet (the next one to play).")]
+        [SerializeField] private GameObject currentHighlight;
         [SerializeField] private Color unlockedColor = Color.white;
         [SerializeField] private Color lockedColor = Color.gray;
         [SerializeField] private Color starEarnedColor = Color.white;
@@ -27,6 +31,7 @@ namespace JewelForge.Gameplay
 
         public int Index => _index;
         public bool IsUnlocked { get; private set; }
+        public bool IsCurrent { get; private set; }
         public int ShownStars { get; private set; }
         public UnityEngine.UI.Button Button => button;
 
@@ -47,6 +52,10 @@ namespace JewelForge.Gameplay
             ShownStars = entry.Unlocked ? entry.Stars : 0;
 
             if (numberText != null) numberText.text = (entry.Index + 1).ToString(CultureInfo.InvariantCulture);
+            if (numberText != null) numberText.gameObject.SetActive(entry.Unlocked);
+            if (lockIcon != null) lockIcon.SetActive(!entry.Unlocked);
+            IsCurrent = entry.Unlocked && entry.Stars == 0;
+            if (currentHighlight != null) currentHighlight.SetActive(IsCurrent);
             if (nameText != null) nameText.text = entry.Unlocked ? entry.DisplayName : LockedLabel;
             if (detailText != null)
             {

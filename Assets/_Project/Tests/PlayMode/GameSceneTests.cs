@@ -34,6 +34,7 @@ namespace JewelForge.Gameplay.Tests
 
             // Before Start(): tests never read or write the player's real save file.
             _controller.SetProgressStore(new MemoryProgressStore());
+            _controller.SetSettingsStore(new MemorySettingsStore());
             yield return null; // let Start() run (it opens the level selection)
             Assert.IsTrue(_controller.LoadLevel(0, BootSeed));
         }

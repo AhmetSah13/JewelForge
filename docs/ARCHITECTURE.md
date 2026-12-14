@@ -226,9 +226,27 @@ switches levels without re-wiring events.
   the special), pops the cleared gems, updates/fades blockers and pops in created specials,
   then plays gravity.
 
+### Audio, settings, effects and layout
+
+- **Feedback:** `BoardView` raises events while it replays a `SwapResult` (`SwapAnimating`,
+  `ActivationsPlaying`, `StepClearing`, `BlockersAndCreatedPlaying`, `ShufflePlaying`).
+  `BoardFeedback` answers them with pooled particle bursts, floating score and combo texts,
+  camera shake and sound. It never touches rules or tile views.
+- **Audio:** `AudioDirector` owns the music source and a small round-robin set of effect voices;
+  clips and volumes come from the `AudioLibrary` asset, keyed by `SoundId`. The Music / Sound
+  switches act as the gain layer: no Audio Mixer is used because one cannot be created from code.
+- **Settings:** `SettingsView` edits `GameSettings`; `JsonSettingsStore` (behind `ISettingsStore`)
+  saves them to `settings.json` on every change. A missing or damaged file gives the defaults.
+  Board input is locked while the panel is open. Both stores write through `AtomicFile`.
+- **Layout:** `ResponsiveLayout` applies portrait or landscape HUD rectangles written by the content
+  builder. `BoardFraming` classifies the HUD panels as top/bottom bars or side columns and fits the
+  board into the free area; `BackgroundFitter` keeps the backdrop covering the view.
+- **Camera shake:** the camera is a child of a `CameraRig` that `CameraShake` moves, so the fitter
+  (which sets the camera's local position) and the shake do not overwrite each other.
+
 ## Editor tooling
 
-`GameContentBuilder.BuildAll()` regenerates, idempotently: procedural SDF sprites, configs,
+`GameContentBuilder.BuildAll()` regenerates, idempotently: procedural SDF sprites, audio, configs,
 prefabs, the `Game` scene (camera, board, input, EventSystem with `InputSystemUIInputModule`,
 HUD canvas, controller) and build settings. Designer data is never overwritten: existing
 configs keep their values (only missing references are filled in) and sample levels are
@@ -266,3 +284,5 @@ opens the new scene before generating assets.
 | PlayMode (`JewelForge.Tests.PlayMode`) | Real `Game` scene: boot state, camera framing, valid and invalid swaps with view/model sync (including specials), input lock, restart determinism, game over panel, reshuffle playback, colour bomb and combo playback, blocker display, hints, level navigation |
 | EditMode, Phase 3 | Layout editing and parsing, generation with starting gems (and equality with the previous generator without them), settings validation, stars, progress rules and unlocks, simulation (determinism, ranking, cancel, star suggestion), validator (exact vs statistical findings), JSON store (round trip, missing, damaged, newer and hand-edited files), level config conversion and id validation, every shipped level validating without errors, Level Editor asset operations (unique ids on create and duplicate) |
 | PlayMode, Phase 3 | Boot into level selection with only level 1 unlocked, locked levels cannot start, Levels button, a real win saving stars and unlocking level 2 (and surviving a scene reload with the same save file), a damaged save set aside at boot, Retry on the game-over card |
+| EditMode, Phase 4 | Panel classification and board framing in both orientations, orientation detection, combo words, settings store (round trip, missing and damaged files), audio library completeness |
+| PlayMode, Phase 4 | Sounds, particles and score text on a valid swap, settings locking the board and persisting switches, landscape side column, star reveal on the win card |

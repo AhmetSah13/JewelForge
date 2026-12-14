@@ -27,7 +27,6 @@ namespace JewelForge.Gameplay
         public const string DefaultFileName = "progress.json";
         public const int CurrentVersion = 1;
         public const string CorruptSuffix = ".corrupt";
-        private const string TempSuffix = ".tmp";
 
         [Serializable]
         private sealed class ProgressFile
@@ -93,22 +92,7 @@ namespace JewelForge.Gameplay
                 file.levels.Add(new LevelEntry { id = record.LevelId, stars = record.BestStars, score = record.BestScore });
             }
 
-            string tempPath = FilePath + TempSuffix;
-            try
-            {
-                string directory = Path.GetDirectoryName(FilePath);
-                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-
-                File.WriteAllText(tempPath, JsonUtility.ToJson(file, prettyPrint: true));
-                if (File.Exists(FilePath)) File.Replace(tempPath, FilePath, null);
-                else File.Move(tempPath, FilePath);
-                return true;
-            }
-            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
-            {
-                Debug.LogError($"Could not save progress to '{FilePath}': {exception.Message}");
-                return false;
-            }
+            return AtomicFile.TryWriteAllText(FilePath, JsonUtility.ToJson(file, prettyPrint: true), "progress");
         }
 
         private PlayerProgress Recover(string reason)

@@ -36,17 +36,21 @@ namespace JewelForge.Gameplay
         [SerializeField] private LevelButtonView buttonTemplate;
         [SerializeField] private RectTransform buttonContainer;
         [SerializeField] private TMP_Text totalStarsText;
+        [SerializeField] private UnityEngine.UI.Button settingsButton;
 
         private readonly List<LevelButtonView> _buttons = new List<LevelButtonView>();
 
         public event Action<int> LevelChosen;
+        public event Action SettingsRequested;
 
         public bool IsVisible => root != null && root.activeSelf;
         public IReadOnlyList<LevelButtonView> Buttons => _buttons;
+        public UnityEngine.UI.Button SettingsButton => settingsButton;
 
         private void Awake()
         {
             if (buttonTemplate != null) buttonTemplate.gameObject.SetActive(false);
+            if (settingsButton != null) settingsButton.onClick.AddListener(OnSettingsClicked);
         }
 
         public void Show(IReadOnlyList<LevelSelectEntry> entries, int totalStars, int maxStars)
@@ -87,6 +91,7 @@ namespace JewelForge.Gameplay
 
         private void OnDestroy()
         {
+            if (settingsButton != null) settingsButton.onClick.RemoveListener(OnSettingsClicked);
             foreach (LevelButtonView button in _buttons)
             {
                 if (button != null) button.Clicked -= OnButtonClicked;
@@ -94,5 +99,6 @@ namespace JewelForge.Gameplay
         }
 
         private void OnButtonClicked(int index) => LevelChosen?.Invoke(index);
+        private void OnSettingsClicked() => SettingsRequested?.Invoke();
     }
 }

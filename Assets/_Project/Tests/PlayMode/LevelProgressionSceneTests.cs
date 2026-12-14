@@ -152,6 +152,7 @@ namespace JewelForge.Gameplay.Tests
             _controller = Object.FindAnyObjectByType<GameController>();
             Assert.IsNotNull(_controller, "Game scene must contain a GameController.");
             _controller.SetProgressStore(new JsonProgressStore(_savePath)); // before Start()
+            _controller.SetSettingsStore(new MemorySettingsStore());
             yield return null;
         }
 

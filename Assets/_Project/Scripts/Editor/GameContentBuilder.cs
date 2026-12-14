@@ -15,11 +15,11 @@ using Object = UnityEngine.Object;
 namespace JewelForge.Editor
 {
     /// <summary>
-    /// Builds every generated asset of the prototype from code: art, ScriptableObject configs,
+    /// Builds every generated asset of the game from code: art, audio, ScriptableObject configs,
     /// prefabs, the Game scene and build settings. Idempotent: re-running regenerates the same
     /// content, so the scene can always be rebuilt from source instead of hand-edited.
     /// </summary>
-    public static class GameContentBuilder
+    public static partial class GameContentBuilder
     {
         public const string Root = "Assets/_Project";
         public const string ScenePath = Root + "/Scenes/Game.unity";
@@ -27,12 +27,18 @@ namespace JewelForge.Editor
 
         private const string TileArtFolder = Root + "/Art/Tiles";
         private const string SharedArtFolder = Root + "/Art/Shared";
+        private const string UiArtFolder = Root + "/Art/UI";
+        private const string ParticleArtFolder = Root + "/Art/Particles";
+        private const string MaterialFolder = Root + "/Materials";
+        private const string AudioFolder = Root + "/Audio";
         private const string ConfigFolder = Root + "/Config";
         private const string PrefabFolder = Root + "/Prefabs";
         private const string TmpSettingsPath = "Assets/TextMesh Pro/Resources/TMP Settings.asset";
         private const string UnlitSpriteMaterialPath = "Packages/com.unity.render-pipelines.universal/Runtime/Materials/Sprite-Unlit-Default.mat";
 
         // Sorting orders inside the default sorting layer.
+        private const int BackdropSortingOrder = -100;
+        private const int AmbientSortingOrder = -20;
         private const int FrameSortingOrder = -10;
         private const int CellSortingOrder = 0;
         private const int SelectionSortingOrder = 5;
@@ -40,34 +46,40 @@ namespace JewelForge.Editor
         private const int TileOverlaySortingOrder = 11;
         private const int BlockerSortingOrder = 12;
         private const int FlashSortingOrder = 15;
+        private const int ParticleSortingOrder = 20;
+        private const int FloatingTextSortingOrder = 30;
 
         private const string SpecialArtFolder = Root + "/Art/Specials";
         private const string LevelFolder = ConfigFolder + "/Levels";
 
-        // HUD layout at the 1080x1920 reference resolution.
-        private const int MaxGoalChips = 3;
-        private const float TopBarGoalsShare = 0.33f;
-        private const float GameOverButtonSpacing = 300f;
-        private const int LevelSelectColumns = 3;
-
-        private static readonly Vector2 GameOverButtonSize = new Vector2(280f, 130f);
-        private static readonly Vector2 LevelButtonSize = new Vector2(300f, 340f);
-
         private static readonly Vector2 ReferenceResolution = new Vector2(1080f, 1920f);
 
-        /// <summary>Colour tokens for the UI and scene ("deep indigo backdrop, warm gold accent").</summary>
+        /// <summary>
+        /// Colour tokens for the UI and scene. Art bible: "a gem forge at night" — deep violet and
+        /// indigo backdrops, jewel-tone gems as the only saturated colours on the board, warm gold for
+        /// rewards and primary actions, soft lavender for secondary text.
+        /// </summary>
         private static class Palette
         {
-            public static readonly Color Background = ProceduralSprites.ColorFromHex("#141833");
-            public static readonly Color PanelDark = ProceduralSprites.ColorFromHex("#1C2246");
-            public static readonly Color PanelMid = ProceduralSprites.ColorFromHex("#283063");
-            public static readonly Color PanelLight = ProceduralSprites.ColorFromHex("#3B4580");
-            public static readonly Color Accent = ProceduralSprites.ColorFromHex("#F2B21E");
+            public static readonly Color Background = ProceduralSprites.ColorFromHex("#120F2E");
+            public static readonly Color BackdropTop = ProceduralSprites.ColorFromHex("#2C1459");
+            public static readonly Color BackdropMiddle = ProceduralSprites.ColorFromHex("#1A1C4F");
+            public static readonly Color BackdropBottom = ProceduralSprites.ColorFromHex("#0A0B24");
+            public static readonly Color BackdropGlow = ProceduralSprites.ColorFromHex("#5B3FB0");
+            public static readonly Color PanelDark = ProceduralSprites.ColorFromHex("#1A1A45");
+            public static readonly Color PanelMid = ProceduralSprites.ColorFromHex("#2A2766");
+            public static readonly Color PanelLight = ProceduralSprites.ColorFromHex("#463F96");
+            public static readonly Color Accent = ProceduralSprites.ColorFromHex("#FFC233");
+            public static readonly Color AccentDeep = ProceduralSprites.ColorFromHex("#C98A12");
+            public static readonly Color Success = ProceduralSprites.ColorFromHex("#4CD37A");
             public static readonly Color TextPrimary = Color.white;
-            public static readonly Color TextSecondary = ProceduralSprites.ColorFromHex("#AEB6E0");
-            public static readonly Color TextOnAccent = ProceduralSprites.ColorFromHex("#1C2246");
-            public static readonly Color Overlay = new Color(0.03f, 0.04f, 0.1f, 0.72f);
-            public static readonly Color StarMissing = ProceduralSprites.ColorFromHex("#3A4170");
+            public static readonly Color TextSecondary = ProceduralSprites.ColorFromHex("#B9B4F0");
+            public static readonly Color TextOnAccent = ProceduralSprites.ColorFromHex("#3A1E05");
+            public static readonly Color TextOutline = ProceduralSprites.ColorFromHex("#0E0A26");
+            public static readonly Color Overlay = new Color(0.04f, 0.03f, 0.12f, 0.68f);
+            public static readonly Color StarMissing = ProceduralSprites.ColorFromHex("#3A3678");
+            public static readonly Color Motes = new Color(0.78f, 0.7f, 1f, 0.55f);
+            public static readonly Color SwitchOff = ProceduralSprites.ColorFromHex("#3A3678");
         }
 
         /// <summary>Font sizes at the 1080x1920 reference resolution.</summary>
@@ -85,12 +97,20 @@ namespace JewelForge.Editor
             public Sprite Cell;
             public Sprite Selection;
             public Sprite Panel;
+            public Sprite ShadedPanel;
+            public Sprite PanelRim;
+            public Sprite Button;
+            public Sprite Glow;
+            public Sprite Backdrop;
             public Sprite RocketHorizontal;
             public Sprite RocketVertical;
             public Sprite BombOverlay;
             public Sprite ColorBomb;
             public Sprite Blocker;
             public Sprite StarIcon;
+            public Dictionary<ProceduralSprites.Icon, Sprite> Icons;
+            public Dictionary<ProceduralSprites.ParticleShape, Sprite> Particles;
+            public Material HeadingText;
         }
 
         private sealed class GeneratedPrefabs
@@ -134,18 +154,17 @@ namespace JewelForge.Editor
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             UpgradeTmpFontMeta();
-            EnsureFolder(TileArtFolder);
-            EnsureFolder(SharedArtFolder);
-            EnsureFolder(SpecialArtFolder);
-            EnsureFolder(ConfigFolder);
-            EnsureFolder(LevelFolder);
-            EnsureFolder(PrefabFolder);
-            EnsureFolder(Path.GetDirectoryName(ScenePath)?.Replace('\\', '/'));
+            foreach (string folder in new[] { TileArtFolder, SharedArtFolder, SpecialArtFolder, UiArtFolder, ParticleArtFolder, MaterialFolder,
+                         AudioFolder, ConfigFolder, LevelFolder, PrefabFolder, Path.GetDirectoryName(ScenePath)?.Replace('\\', '/') })
+            {
+                EnsureFolder(folder);
+            }
 
             GeneratedArt art = GenerateArt();
+            AudioLibrary audio = GenerateAudio();
             GameConfig config = CreateConfigs(art);
             GeneratedPrefabs prefabs = CreatePrefabs(art);
-            BuildScene(scene, config, prefabs, art);
+            BuildScene(scene, config, prefabs, art, audio);
             ConfigureProject();
             RemoveTemplateSamples();
             AssetDatabase.SaveAssets();
@@ -162,19 +181,72 @@ namespace JewelForge.Editor
                 gems[i] = ProceduralSprites.CreateGem($"{TileArtFolder}/Gem_{i}_{gem.Name}.png", gem);
             }
 
+            var icons = new Dictionary<ProceduralSprites.Icon, Sprite>();
+            foreach (ProceduralSprites.Icon icon in Enum.GetValues(typeof(ProceduralSprites.Icon)))
+            {
+                icons[icon] = ProceduralSprites.CreateIcon($"{UiArtFolder}/Icon{icon}.png", icon);
+            }
+
+            var particles = new Dictionary<ProceduralSprites.ParticleShape, Sprite>();
+            foreach (ProceduralSprites.ParticleShape shape in Enum.GetValues(typeof(ProceduralSprites.ParticleShape)))
+            {
+                particles[shape] = ProceduralSprites.CreateParticle($"{ParticleArtFolder}/{shape}.png", shape);
+            }
+
             return new GeneratedArt
             {
                 Gems = gems,
                 Cell = ProceduralSprites.CreateCell($"{SharedArtFolder}/Cell.png"),
                 Selection = ProceduralSprites.CreateSelectionRing($"{SharedArtFolder}/SelectionRing.png"),
                 Panel = ProceduralSprites.CreatePanel($"{SharedArtFolder}/RoundedPanel.png"),
+                ShadedPanel = ProceduralSprites.CreateShadedPanel($"{UiArtFolder}/ShadedPanel.png"),
+                PanelRim = ProceduralSprites.CreatePanelRim($"{UiArtFolder}/PanelRim.png"),
+                Button = ProceduralSprites.CreateButton($"{UiArtFolder}/Button.png"),
+                Glow = ProceduralSprites.CreateGlow($"{UiArtFolder}/Glow.png"),
+                Backdrop = ProceduralSprites.CreateBackdrop($"{SharedArtFolder}/Backdrop.png", Palette.BackdropTop, Palette.BackdropMiddle,
+                    Palette.BackdropBottom, Palette.BackdropGlow),
                 RocketHorizontal = ProceduralSprites.CreateRocketOverlay($"{SpecialArtFolder}/RocketHorizontal.png", horizontal: true),
                 RocketVertical = ProceduralSprites.CreateRocketOverlay($"{SpecialArtFolder}/RocketVertical.png", horizontal: false),
                 BombOverlay = ProceduralSprites.CreateBombOverlay($"{SpecialArtFolder}/Bomb.png"),
                 ColorBomb = ProceduralSprites.CreateColorBomb($"{SpecialArtFolder}/ColorBomb.png"),
                 Blocker = ProceduralSprites.CreateBlocker($"{SpecialArtFolder}/IceBlocker.png"),
                 StarIcon = ProceduralSprites.CreateStarIcon($"{SharedArtFolder}/StarIcon.png", Palette.Accent),
+                Icons = icons,
+                Particles = particles,
+                HeadingText = CreateHeadingTextMaterial(),
             };
+        }
+
+        /// <summary>Text material preset for titles and numbers: the default SDF font with a dark outline and a soft drop shadow.</summary>
+        private static Material CreateHeadingTextMaterial()
+        {
+            TMP_FontAsset font = TMP_Settings.defaultFontAsset;
+            if (font == null) throw new InvalidOperationException("TMP has no default font asset.");
+
+            string path = $"{MaterialFolder}/TextHeading.mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material == null)
+            {
+                material = new Material(font.material);
+                AssetDatabase.CreateAsset(material, path);
+            }
+            else
+            {
+                material.shader = font.material.shader;
+                material.CopyPropertiesFromMaterial(font.material);
+            }
+
+            material.EnableKeyword("OUTLINE_ON");
+            material.EnableKeyword("UNDERLAY_ON");
+            material.SetFloat("_FaceDilate", 0.1f);
+            material.SetFloat("_OutlineWidth", 0.22f);
+            material.SetColor("_OutlineColor", Palette.TextOutline);
+            material.SetColor("_UnderlayColor", new Color(0f, 0f, 0f, 0.55f));
+            material.SetFloat("_UnderlayOffsetX", 0.4f);
+            material.SetFloat("_UnderlayOffsetY", -0.6f);
+            material.SetFloat("_UnderlaySoftness", 0.35f);
+            EditorUtility.SetDirty(material);
+            return material;
         }
 
         private static GameConfig CreateConfigs(GeneratedArt art)
@@ -353,49 +425,69 @@ namespace JewelForge.Editor
             };
         }
 
-        private static void BuildScene(Scene scene, GameConfig config, GeneratedPrefabs prefabs, GeneratedArt art)
+        private static void BuildScene(Scene scene, GameConfig config, GeneratedPrefabs prefabs, GeneratedArt art, AudioLibrary audioLibrary)
         {
             Material unlit = LoadUnlitSpriteMaterial();
 
-            // Camera
+            // Camera: a rig that shakes, the fitted camera inside it, and the backdrop that follows the camera.
+            var rig = new GameObject("CameraRig");
+            var shake = rig.AddComponent<CameraShake>();
             var cameraObject = new GameObject("Main Camera") { tag = "MainCamera" };
+            cameraObject.transform.SetParent(rig.transform, false);
             var camera = cameraObject.AddComponent<Camera>();
             camera.orthographic = true;
             camera.orthographicSize = 6f;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = Palette.Background;
-            cameraObject.transform.position = new Vector3(0f, 0f, -10f);
+            cameraObject.transform.localPosition = new Vector3(0f, 0f, -10f);
             cameraObject.AddComponent<AudioListener>();
             var cameraFitter = cameraObject.AddComponent<CameraFitter>();
+            SpriteRenderer backdrop = CreateSpriteChild(cameraObject.transform, "Backdrop", art.Backdrop, unlit, BackdropSortingOrder, Color.white);
+            backdrop.transform.localPosition = new Vector3(0f, 0f, 20f);
+            var backgroundFitter = backdrop.gameObject.AddComponent<BackgroundFitter>();
+            SetReferences(backgroundFitter, ("targetCamera", camera));
 
             // Board
             var boardObject = new GameObject("Board");
             var boardView = boardObject.AddComponent<BoardView>();
-            SpriteRenderer frame = CreateSpriteChild(boardObject.transform, "Frame", art.Panel, unlit, FrameSortingOrder,
-                new Color(Palette.PanelDark.r, Palette.PanelDark.g, Palette.PanelDark.b, 0.9f));
+            SpriteRenderer frame = CreateSpriteChild(boardObject.transform, "Frame", art.ShadedPanel, unlit, FrameSortingOrder,
+                new Color(Palette.PanelDark.r, Palette.PanelDark.g, Palette.PanelDark.b, 0.92f));
             frame.drawMode = SpriteDrawMode.Sliced;
             SpriteRenderer selection = CreateSpriteChild(boardObject.transform, "SelectionMarker", art.Selection, unlit,
                 SelectionSortingOrder, Palette.Accent);
             selection.enabled = false;
             SetReferences(boardView, ("tilePrefab", prefabs.Tile), ("cellPrefab", prefabs.Cell), ("selectionMarker", selection),
                 ("frame", frame), ("blockerPrefab", prefabs.Blocker), ("flashPrefab", prefabs.Flash));
+            CreateAmbientMotes(boardObject.transform, art);
 
             // Input
             var inputObject = new GameObject("BoardInput");
             var inputHandler = inputObject.AddComponent<BoardInputHandler>();
             SetReferences(inputHandler, ("worldCamera", camera), ("boardView", boardView));
 
+            // Feedback (particles, floating text, shake) and audio
+            BoardFeedback feedback = BuildFeedback(art, shake);
+            var audioObject = new GameObject("Audio");
+            var audioDirector = audioObject.AddComponent<AudioDirector>();
+            SetReferences(audioDirector, ("library", audioLibrary));
+
             // UI
             new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
-            HudView hud = BuildHud(art, out RectTransform topBar, out RectTransform bottomBar);
-            LevelSelectView levelSelect = BuildLevelSelect(hud.transform, art);
-            SetReferences(cameraFitter, ("topReservedArea", topBar), ("bottomReservedArea", bottomBar));
+            HudView hud = BuildHud(art, out RectTransform topBar, out RectTransform bottomBar, out List<ResponsiveLayout.Entry> layout);
+            LevelSelectView levelSelect = BuildLevelSelect(hud.transform, art, out UnityEngine.UI.GridLayoutGroup levelGrid);
+            SettingsView settings = BuildSettings(hud.transform, art);
+            var responsive = hud.gameObject.AddComponent<ResponsiveLayout>();
+            SetResponsiveEntries(responsive, layout, levelGrid);
+            var fitterObject = new SerializedObject(cameraFitter);
+            SetObjectArray(fitterObject.FindProperty("reservedAreas"), new Object[] { topBar, bottomBar });
+            fitterObject.ApplyModifiedPropertiesWithoutUndo();
 
             // Composition root
             var controllerObject = new GameObject("GameController");
             var controller = controllerObject.AddComponent<GameController>();
             SetReferences(controller, ("config", config), ("boardView", boardView), ("inputHandler", inputHandler),
-                ("hud", hud), ("levelSelect", levelSelect), ("cameraFitter", cameraFitter));
+                ("hud", hud), ("levelSelect", levelSelect), ("cameraFitter", cameraFitter), ("audioDirector", audioDirector),
+                ("feedback", feedback), ("settingsView", settings));
 
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
             {
@@ -403,271 +495,6 @@ namespace JewelForge.Editor
             }
 
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
-        }
-
-        private static HudView BuildHud(GeneratedArt art, out RectTransform topBar, out RectTransform bottomBar)
-        {
-            var canvasObject = new GameObject("HUD", typeof(RectTransform), typeof(Canvas), typeof(UnityEngine.UI.CanvasScaler),
-                typeof(UnityEngine.UI.GraphicRaycaster));
-            var canvas = canvasObject.GetComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            var scaler = canvasObject.GetComponent<UnityEngine.UI.CanvasScaler>();
-            scaler.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = ReferenceResolution;
-            scaler.screenMatchMode = UnityEngine.UI.CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
-            var hud = canvasObject.AddComponent<HudView>();
-
-            RectTransform safeArea = CreateRect("SafeArea", canvasObject.transform, Vector2.zero, Vector2.one);
-            safeArea.gameObject.AddComponent<SafeAreaFitter>();
-
-            // Top bar: moves on the left, score with target progress on the right, goals underneath.
-            topBar = CreateRect("TopBar", safeArea, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -24f), new Vector2(-48f, 390f));
-            AddImage(topBar, art.Panel, Palette.PanelMid);
-
-            RectTransform movesBox = CreateRect("MovesBox", topBar, new Vector2(0f, TopBarGoalsShare), new Vector2(0.3f, 1f));
-            SetOffsets(movesBox, 24f, 12f, 12f, 24f);
-            AddImage(movesBox, art.Panel, Palette.PanelDark);
-            CreateText("MovesCaption", movesBox, "MOVES", TypeScale.Caption, Palette.TextSecondary, TextAlignmentOptions.Center,
-                false, new Vector2(0f, 0.66f), Vector2.one);
-            TMP_Text movesValue = CreateText("MovesValue", movesBox, "20", TypeScale.Display, Palette.TextPrimary,
-                TextAlignmentOptions.Center, true, Vector2.zero, new Vector2(1f, 0.72f));
-
-            RectTransform scoreBox = CreateRect("ScoreBox", topBar, new Vector2(0.3f, TopBarGoalsShare), new Vector2(1f, 1f));
-            SetOffsets(scoreBox, 12f, 12f, 24f, 24f);
-            AddImage(scoreBox, art.Panel, Palette.PanelDark);
-            TMP_Text scoreCaption = CreateText("ScoreCaption", scoreBox, "SCORE", TypeScale.Caption, Palette.TextSecondary,
-                TextAlignmentOptions.Left, false, new Vector2(0f, 0.66f), new Vector2(0.5f, 1f));
-            scoreCaption.margin = new Vector4(28f, 0f, 0f, 0f);
-            TMP_Text targetText = CreateText("TargetText", scoreBox, "Target 1,500", TypeScale.Caption, Palette.TextSecondary,
-                TextAlignmentOptions.Right, false, new Vector2(0.5f, 0.66f), Vector2.one);
-            targetText.margin = new Vector4(0f, 0f, 28f, 0f);
-            TMP_Text scoreValue = CreateText("ScoreValue", scoreBox, "0", TypeScale.Heading, Palette.Accent,
-                TextAlignmentOptions.Left, true, new Vector2(0f, 0.3f), new Vector2(1f, 0.72f));
-            scoreValue.margin = new Vector4(28f, 0f, 28f, 0f);
-
-            RectTransform progressTrack = CreateRect("ProgressTrack", scoreBox, Vector2.zero, new Vector2(1f, 0.26f));
-            SetOffsets(progressTrack, 28f, 22f, 28f, 0f);
-            AddImage(progressTrack, art.Panel, Palette.PanelLight);
-            RectTransform progressFill = CreateRect("ProgressFill", progressTrack, Vector2.zero, new Vector2(0f, 1f));
-            AddImage(progressFill, art.Panel, Palette.Accent);
-
-            // Goals: one chip per goal (icon + remaining amount); unused chips are hidden at runtime.
-            RectTransform goalsRow = CreateRect("GoalsRow", topBar, Vector2.zero, new Vector2(1f, TopBarGoalsShare));
-            SetOffsets(goalsRow, 24f, 20f, 24f, 4f);
-            var goalChips = new HudView.GoalChip[MaxGoalChips];
-            for (int i = 0; i < MaxGoalChips; i++)
-            {
-                RectTransform chip = CreateRect($"GoalChip{i}", goalsRow, new Vector2((float)i / MaxGoalChips, 0f),
-                    new Vector2((float)(i + 1) / MaxGoalChips, 1f));
-                SetOffsets(chip, i == 0 ? 0f : 8f, 0f, i == MaxGoalChips - 1 ? 0f : 8f, 0f);
-                AddImage(chip, art.Panel, Palette.PanelDark);
-                RectTransform icon = CreateRect("Icon", chip, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
-                    new Vector2(18f, 0f), new Vector2(76f, 76f));
-                UnityEngine.UI.Image iconImage = AddImage(icon, art.StarIcon, Color.white);
-                iconImage.type = UnityEngine.UI.Image.Type.Simple;
-                iconImage.preserveAspect = true;
-                TMP_Text count = CreateText("Count", chip, "0", TypeScale.Body * 1.15f, Palette.TextPrimary,
-                    TextAlignmentOptions.Center, true, Vector2.zero, Vector2.one);
-                count.margin = new Vector4(100f, 0f, 12f, 0f);
-                goalChips[i] = new HudView.GoalChip { root = chip.gameObject, icon = iconImage, count = count };
-            }
-
-            // Bottom bar: restart, level name with the seed for reproducing a board, level selection.
-            bottomBar = CreateRect("BottomBar", safeArea, Vector2.zero, new Vector2(1f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(0f, 24f), new Vector2(-48f, 150f));
-            UnityEngine.UI.Button restartButton = CreateButton("RestartButton", bottomBar, art.Panel, "Restart",
-                Palette.PanelLight, Palette.TextPrimary, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(16f, 0f),
-                new Vector2(300f, 120f));
-            UnityEngine.UI.Button levelsButton = CreateButton("LevelsButton", bottomBar, art.Panel, "Levels",
-                Palette.PanelLight, Palette.TextPrimary, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-16f, 0f),
-                new Vector2(300f, 120f));
-            RectTransform levelInfo = CreateRect("LevelInfo", bottomBar, Vector2.zero, Vector2.one);
-            SetOffsets(levelInfo, 332f, 0f, 332f, 0f);
-            TMP_Text levelText = CreateText("LevelText", levelInfo, "Level 1/15", TypeScale.Body, Palette.TextPrimary,
-                TextAlignmentOptions.Center, true, new Vector2(0f, 0.45f), Vector2.one);
-            levelText.enableAutoSizing = true;
-            levelText.fontSizeMin = TypeScale.Caption * 0.75f;
-            levelText.fontSizeMax = TypeScale.Body;
-            TMP_Text seedText = CreateText("SeedText", levelInfo, "Seed 0", TypeScale.Caption * 0.85f, Palette.TextSecondary,
-                TextAlignmentOptions.Center, false, Vector2.zero, new Vector2(1f, 0.45f));
-
-            // Game over: dimmed overlay over the board with a centred card: title, stars, score, buttons.
-            RectTransform overlay = CreateRect("GameOverPanel", canvasObject.transform, Vector2.zero, Vector2.one);
-            UnityEngine.UI.Image overlayImage = AddImage(overlay, null, Palette.Overlay);
-            overlayImage.raycastTarget = true; // blocks input to the board while shown
-            RectTransform card = CreateRect("Card", overlay, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(960f, 780f));
-            AddImage(card, art.Panel, Palette.PanelMid);
-            TMP_Text gameOverTitle = CreateText("Title", card, "Level Complete!", TypeScale.Heading, Palette.Accent,
-                TextAlignmentOptions.Center, true, new Vector2(0f, 0.76f), new Vector2(1f, 0.95f));
-            UnityEngine.UI.Image[] gameOverStars = CreateStarRow("Stars", card, art.StarIcon, new Vector2(0.5f, 0.66f), 120f, 140f);
-            TMP_Text gameOverScore = CreateText("FinalScore", card, "Score 0", TypeScale.Body * 1.2f, Palette.TextPrimary,
-                TextAlignmentOptions.Center, false, new Vector2(0f, 0.43f), new Vector2(1f, 0.56f));
-            TMP_Text gameOverNewBest = CreateText("NewBest", card, "New best!", TypeScale.Body, Palette.Accent,
-                TextAlignmentOptions.Center, true, new Vector2(0f, 0.33f), new Vector2(1f, 0.43f));
-            UnityEngine.UI.Button gameOverLevelsButton = CreateButton("LevelsButton", card, art.Panel, "Levels",
-                Palette.PanelLight, Palette.TextPrimary, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-GameOverButtonSpacing, 60f),
-                GameOverButtonSize);
-            UnityEngine.UI.Button playAgainButton = CreateButton("RetryButton", card, art.Panel, "Retry",
-                Palette.PanelLight, Palette.TextPrimary, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 60f),
-                GameOverButtonSize);
-            UnityEngine.UI.Button gameOverNextButton = CreateButton("NextLevelButton", card, art.Panel, "Next",
-                Palette.Accent, Palette.TextOnAccent, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(GameOverButtonSpacing, 60f),
-                GameOverButtonSize);
-
-            SetReferences(hud,
-                ("scoreText", scoreValue), ("targetText", targetText), ("movesText", movesValue), ("progressFill", progressFill),
-                ("scoreGoalIcon", art.StarIcon), ("blockerGoalIcon", art.Blocker),
-                ("restartButton", restartButton), ("seedText", seedText), ("levelText", levelText), ("levelsButton", levelsButton),
-                ("gameOverPanel", overlay.gameObject), ("gameOverTitle", gameOverTitle), ("gameOverScore", gameOverScore),
-                ("gameOverNewBest", gameOverNewBest), ("playAgainButton", playAgainButton), ("gameOverNextButton", gameOverNextButton),
-                ("gameOverLevelsButton", gameOverLevelsButton));
-            SetGoalChips(hud, goalChips);
-            var hudObject = new SerializedObject(hud);
-            hudObject.FindProperty("gameOverButtonSpacing").floatValue = GameOverButtonSpacing;
-            hudObject.FindProperty("starEarnedColor").colorValue = Color.white;
-            hudObject.FindProperty("starMissingColor").colorValue = Palette.StarMissing;
-            SetObjectArray(hudObject.FindProperty("gameOverStars"), gameOverStars);
-            hudObject.ApplyModifiedPropertiesWithoutUndo();
-
-            overlay.gameObject.SetActive(false);
-            return hud;
-        }
-
-        /// <summary>Full-screen level selection: title, total stars and a scrolling grid of level buttons built at runtime from a template.</summary>
-        private static LevelSelectView BuildLevelSelect(Transform canvas, GeneratedArt art)
-        {
-            RectTransform panel = CreateRect("LevelSelectPanel", canvas, Vector2.zero, Vector2.one);
-            UnityEngine.UI.Image panelImage = AddImage(panel, null, Palette.Background);
-            panelImage.raycastTarget = true; // blocks the board and HUD underneath
-            var view = panel.gameObject.AddComponent<LevelSelectView>();
-
-            RectTransform safeArea = CreateRect("SafeArea", panel, Vector2.zero, Vector2.one);
-            safeArea.gameObject.AddComponent<SafeAreaFitter>();
-
-            RectTransform header = CreateRect("Header", safeArea, new Vector2(0f, 1f), Vector2.one, new Vector2(0.5f, 1f),
-                new Vector2(0f, -40f), new Vector2(-80f, 300f));
-            CreateText("Title", header, "JewelForge", TypeScale.Display, Palette.Accent, TextAlignmentOptions.Center, true,
-                new Vector2(0f, 0.5f), Vector2.one);
-            CreateText("Subtitle", header, "Select a level", TypeScale.Body, Palette.TextSecondary, TextAlignmentOptions.Center, false,
-                new Vector2(0f, 0.25f), new Vector2(1f, 0.5f));
-            RectTransform starIcon = CreateRect("TotalStarsIcon", header, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(1f, 0f),
-                new Vector2(-12f, 0f), new Vector2(64f, 64f));
-            UnityEngine.UI.Image starImage = AddImage(starIcon, art.StarIcon, Color.white);
-            starImage.type = UnityEngine.UI.Image.Type.Simple;
-            starImage.preserveAspect = true;
-            TMP_Text totalStars = CreateText("TotalStars", header, "0 / 45", TypeScale.Body, Palette.TextPrimary, TextAlignmentOptions.Left,
-                true, new Vector2(0.5f, 0f), new Vector2(1f, 0.25f));
-
-            // Scrolling grid: ScrollRect > Viewport (masked) > Content (grid, grows with its buttons).
-            RectTransform scroll = CreateRect("LevelScroll", safeArea, Vector2.zero, Vector2.one);
-            SetOffsets(scroll, 40f, 40f, 40f, 380f);
-            var scrollRect = scroll.gameObject.AddComponent<UnityEngine.UI.ScrollRect>();
-            RectTransform viewport = CreateRect("Viewport", scroll, Vector2.zero, Vector2.one);
-            viewport.gameObject.AddComponent<UnityEngine.UI.RectMask2D>();
-            UnityEngine.UI.Image viewportImage = AddImage(viewport, null, Color.clear);
-            viewportImage.raycastTarget = true; // lets drags anywhere in the grid scroll it
-            RectTransform content = CreateRect("Content", viewport, new Vector2(0f, 1f), Vector2.one, new Vector2(0.5f, 1f),
-                Vector2.zero, Vector2.zero);
-            var grid = content.gameObject.AddComponent<UnityEngine.UI.GridLayoutGroup>();
-            grid.cellSize = LevelButtonSize;
-            grid.spacing = new Vector2(30f, 30f);
-            grid.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount;
-            grid.constraintCount = LevelSelectColumns;
-            grid.childAlignment = TextAnchor.UpperCenter;
-            grid.padding = new RectOffset(0, 0, 10, 10);
-            var fitter = content.gameObject.AddComponent<UnityEngine.UI.ContentSizeFitter>();
-            fitter.verticalFit = UnityEngine.UI.ContentSizeFitter.FitMode.PreferredSize;
-            scrollRect.viewport = viewport;
-            scrollRect.content = content;
-            scrollRect.horizontal = false;
-            scrollRect.movementType = UnityEngine.UI.ScrollRect.MovementType.Clamped;
-
-            LevelButtonView template = BuildLevelButtonTemplate(content, art);
-            SetReferences(view, ("root", panel.gameObject), ("buttonTemplate", template), ("buttonContainer", content),
-                ("totalStarsText", totalStars));
-            template.gameObject.SetActive(false);
-            return view;
-        }
-
-        private static LevelButtonView BuildLevelButtonTemplate(Transform parent, GeneratedArt art)
-        {
-            RectTransform rect = CreateRect("LevelButtonTemplate", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f), Vector2.zero, LevelButtonSize);
-            UnityEngine.UI.Image background = AddImage(rect, art.Panel, Palette.PanelMid);
-            background.raycastTarget = true;
-            var button = rect.gameObject.AddComponent<UnityEngine.UI.Button>();
-            button.targetGraphic = background;
-            UnityEngine.UI.ColorBlock colors = button.colors;
-            colors.highlightedColor = new Color(0.9f, 0.9f, 0.9f, 1f);
-            colors.pressedColor = new Color(0.72f, 0.72f, 0.72f, 1f);
-            colors.disabledColor = Color.white; // locked buttons are tinted through the background colour instead
-            button.colors = colors;
-
-            TMP_Text number = CreateText("Number", rect, "1", TypeScale.Display, Palette.TextPrimary, TextAlignmentOptions.Center, true,
-                new Vector2(0f, 0.52f), new Vector2(1f, 0.96f));
-            TMP_Text levelName = CreateText("Name", rect, "Level", TypeScale.Caption, Palette.TextSecondary, TextAlignmentOptions.Center,
-                false, new Vector2(0f, 0.38f), new Vector2(1f, 0.54f));
-            levelName.enableAutoSizing = true;
-            levelName.fontSizeMin = TypeScale.Caption * 0.6f;
-            levelName.fontSizeMax = TypeScale.Caption;
-            levelName.margin = new Vector4(12f, 0f, 12f, 0f);
-            UnityEngine.UI.Image[] stars = CreateStarRow("Stars", rect, art.StarIcon, new Vector2(0.5f, 0.26f), 64f, 76f);
-            TMP_Text detail = CreateText("Best", rect, string.Empty, TypeScale.Caption * 0.75f, Palette.TextSecondary,
-                TextAlignmentOptions.Center, false, new Vector2(0f, 0.02f), new Vector2(1f, 0.16f));
-
-            var view = rect.gameObject.AddComponent<LevelButtonView>();
-            SetReferences(view, ("button", button), ("background", background), ("numberText", number), ("nameText", levelName),
-                ("detailText", detail));
-            var serialized = new SerializedObject(view);
-            SetObjectArray(serialized.FindProperty("stars"), stars);
-            serialized.FindProperty("unlockedColor").colorValue = Palette.PanelMid;
-            serialized.FindProperty("lockedColor").colorValue = Palette.PanelDark;
-            serialized.FindProperty("starEarnedColor").colorValue = Color.white;
-            serialized.FindProperty("starMissingColor").colorValue = Palette.StarMissing;
-            serialized.ApplyModifiedPropertiesWithoutUndo();
-            return view;
-        }
-
-        /// <summary>Three star images centred on <paramref name="anchor"/>.</summary>
-        private static UnityEngine.UI.Image[] CreateStarRow(string name, Transform parent, Sprite star, Vector2 anchor, float size, float spacing)
-        {
-            RectTransform row = CreateRect(name, parent, anchor, anchor, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(spacing * 3f, size));
-            var images = new UnityEngine.UI.Image[StarThresholds.MaxStars];
-            for (int i = 0; i < images.Length; i++)
-            {
-                RectTransform rect = CreateRect($"Star{i}", row, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                    new Vector2((i - 1) * spacing, 0f), new Vector2(size, size));
-                images[i] = AddImage(rect, star, Palette.StarMissing);
-                images[i].type = UnityEngine.UI.Image.Type.Simple;
-                images[i].preserveAspect = true;
-            }
-
-            return images;
-        }
-
-        private static void SetObjectArray(SerializedProperty array, Object[] values)
-        {
-            array.arraySize = values.Length;
-            for (int i = 0; i < values.Length; i++) array.GetArrayElementAtIndex(i).objectReferenceValue = values[i];
-        }
-
-        private static void SetGoalChips(HudView hud, HudView.GoalChip[] chips)
-        {
-            var serialized = new SerializedObject(hud);
-            SerializedProperty array = serialized.FindProperty("goalChips");
-            array.arraySize = chips.Length;
-            for (int i = 0; i < chips.Length; i++)
-            {
-                SerializedProperty element = array.GetArrayElementAtIndex(i);
-                element.FindPropertyRelative("root").objectReferenceValue = chips[i].root;
-                element.FindPropertyRelative("icon").objectReferenceValue = chips[i].icon;
-                element.FindPropertyRelative("count").objectReferenceValue = chips[i].count;
-            }
-
-            serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static void ConfigureProject()
@@ -759,6 +586,12 @@ namespace JewelForge.Editor
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
+        private static void SetObjectArray(SerializedProperty array, Object[] values)
+        {
+            array.arraySize = values.Length;
+            for (int i = 0; i < values.Length; i++) array.GetArrayElementAtIndex(i).objectReferenceValue = values[i];
+        }
+
         private static SpriteRenderer CreateSpriteChild(Transform parent, string name, Sprite sprite, Material material,
             int sortingOrder, Color color)
         {
@@ -770,80 +603,6 @@ namespace JewelForge.Editor
             renderer.sortingOrder = sortingOrder;
             renderer.color = color;
             return renderer;
-        }
-
-        private static RectTransform CreateRect(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax)
-        {
-            RectTransform rect = CreateRect(name, parent, anchorMin, anchorMax, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
-            return rect;
-        }
-
-        private static RectTransform CreateRect(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot,
-            Vector2 anchoredPosition, Vector2 sizeDelta)
-        {
-            var go = new GameObject(name, typeof(RectTransform));
-            var rect = (RectTransform)go.transform;
-            rect.SetParent(parent, false);
-            rect.anchorMin = anchorMin;
-            rect.anchorMax = anchorMax;
-            rect.pivot = pivot;
-            rect.anchoredPosition = anchoredPosition;
-            rect.sizeDelta = sizeDelta;
-            return rect;
-        }
-
-        /// <summary>Insets a stretched rect from its anchors (left, bottom, right, top), in reference pixels.</summary>
-        private static void SetOffsets(RectTransform rect, float left, float bottom, float right, float top)
-        {
-            rect.offsetMin = new Vector2(left, bottom);
-            rect.offsetMax = new Vector2(-right, -top);
-        }
-
-        private static UnityEngine.UI.Image AddImage(RectTransform rect, Sprite sprite, Color color)
-        {
-            var image = rect.gameObject.AddComponent<UnityEngine.UI.Image>();
-            image.sprite = sprite;
-            image.type = sprite != null ? UnityEngine.UI.Image.Type.Sliced : UnityEngine.UI.Image.Type.Simple;
-            image.color = color;
-            image.raycastTarget = false;
-            return image;
-        }
-
-        private static TMP_Text CreateText(string name, Transform parent, string text, float size, Color color,
-            TextAlignmentOptions alignment, bool bold, Vector2 anchorMin, Vector2 anchorMax)
-        {
-            RectTransform rect = CreateRect(name, parent, anchorMin, anchorMax);
-            var label = rect.gameObject.AddComponent<TextMeshProUGUI>();
-            label.text = text;
-            label.fontSize = size;
-            label.color = color;
-            label.alignment = alignment;
-            label.fontStyle = bold ? FontStyles.Bold : FontStyles.Normal;
-            label.textWrappingMode = TextWrappingModes.NoWrap;
-            label.raycastTarget = false;
-            return label;
-        }
-
-        private static UnityEngine.UI.Button CreateButton(string name, Transform parent, Sprite sprite, string label, Color color,
-            Color labelColor, Vector2 anchor, Vector2 pivot, Vector2 anchoredPosition, Vector2 size)
-        {
-            RectTransform rect = CreateRect(name, parent, anchor, anchor, pivot, anchoredPosition, size);
-            UnityEngine.UI.Image image = AddImage(rect, sprite, color);
-            image.raycastTarget = true;
-
-            var button = rect.gameObject.AddComponent<UnityEngine.UI.Button>();
-            button.targetGraphic = image;
-            UnityEngine.UI.ColorBlock colors = button.colors;
-            colors.normalColor = Color.white;
-            colors.highlightedColor = new Color(0.9f, 0.9f, 0.9f, 1f);
-            colors.selectedColor = new Color(0.9f, 0.9f, 0.9f, 1f);
-            colors.pressedColor = new Color(0.72f, 0.72f, 0.72f, 1f);
-            colors.disabledColor = new Color(0.55f, 0.55f, 0.55f, 0.6f);
-            colors.fadeDuration = 0.12f;
-            button.colors = colors;
-
-            CreateText("Label", rect, label, TypeScale.Body * 1.1f, labelColor, TextAlignmentOptions.Center, true, Vector2.zero, Vector2.one);
-            return button;
         }
     }
 }

@@ -1,9 +1,9 @@
 # Project Status
 
-_Last updated: 2026-12-13_
+_Last updated: 2026-12-14_
 
-**Current phase:** Phase 3 — Level Editor & Level Progression — **complete**.
-**Next:** Phase 4 — UI, Animations, VFX, Audio & Game Economy (not started).
+**Current phase:** Phase 4 — Visual Polish & Game Feel — **complete**.
+**Next:** Phase 5 — Performance, Testing, Android/Windows/Web Builds (not started).
 
 ## Environment
 
@@ -16,6 +16,61 @@ _Last updated: 2026-12-13_
 | Active input handling | Input System package only |
 | Colour space | Linear |
 | Version control | Local Git repository with Git LFS (no remote yet) |
+
+## Phase 4 deliverables
+
+| Area | Status |
+|---|---|
+| Procedural, original art: faceted gems, specials, ice blocker, stars, backdrop, panels, buttons, icons, particle sprites | Done |
+| Procedural, original audio: 13 synthesized sound effects and a looping music track | Done |
+| `AudioDirector`: music, pooled effect voices, repeat guard, ducking on win/lose | Done |
+| Settings panel (Music / Sound switches), saved to `persistentDataPath/settings.json` | Done |
+| Board effects: particle bursts, floating score and combo words, rising match pitch, camera shake, win confetti, ambient motes | Done |
+| UI polish: framed panels, icon buttons, press/pop/punch animations, low-moves warning, goal check marks, sequential star reveal | Done |
+| Separate portrait and landscape HUD layouts; level grid with 3 or 5 columns | Done |
+| EditMode + PlayMode tests, real Play Mode verification, documentation | Done |
+
+Left out on purpose: soft currency, boosters and a shop (game economy was removed from Phase 4 by
+request); DOTween (the existing coroutine and `Easing` tweens cover the needs, so the project
+avoids an Asset Store dependency).
+
+## Phase 4 verification (2026-12-14)
+
+| Check | Result |
+|---|---|
+| Script compilation and Console | Succeeded, 0 errors |
+| EditMode tests (`JewelForge.Tests.EditMode`) | **265 / 265 passed** (252 from earlier phases + 13 new in `PresentationPolishTests`) |
+| PlayMode tests (`JewelForge.Tests.PlayMode`) | **22 / 22 passed** (18 from earlier phases + 4 new in `PolishSceneTests`) |
+| Play Mode, real scene at 1080x1920 and 1920x1080 | Level selection, board, a swap with 3 cascades (particles, floating texts, sounds, combo word), 3-star win card, music switched off in settings (written to a temporary folder), landscape gameplay and level selection; screenshots reviewed |
+| Saves | Verification used temporary stores; the player's `progress.json` was not written and no real `settings.json` was created |
+| Platform builds | Not repeated in this phase |
+
+## Known limitations
+
+- Audio was checked only by automated tests and playback counts; the mix has not been judged by ear.
+- No Audio Mixer asset (mixers cannot be created from code): music and sound are on/off only.
+- No pause screen. The font is the stock TMP LiberationSans with an outline and shadow material.
+- Win confetti is drawn in world space, so the game-over overlay partly dims it.
+- Android and Web builds were not produced (planned for Phase 5); the Windows build was last
+  verified in Phase 1 and was not rebuilt since.
+- On-device touch input has not been tested; touch goes through the same `<Pointer>` bindings
+  as the mouse, which were exercised in the Editor.
+- Simulated win rates and difficulty labels come from scripted policies (random and greedy hint);
+  they rank levels but are not real-player win rates, and no check proves a level solvable.
+  Levels 2-15 are labelled Hard or Very hard *for the greedy policy*; play-testing with people
+  has not been done.
+- Only wins are saved; a loss records nothing (no attempt counter or best score for lost games).
+- The save file is a plain JSON file on the device: it is not protected against editing (values
+  are only sanitised). Cloud save and multiple profiles are not supported.
+- Safe saves use `File.Replace`; this was verified only on Windows (Editor). Other platforms,
+  especially Web, need checking with their builds in Phase 5.
+- Blockers are overlay-type (ice) only and boards are rectangular; board masks, new blocker types
+  and special gems as starting tiles were left out on purpose.
+- The HUD's goal counters and score update when a swap is resolved by the domain, so they can
+  run slightly ahead of the board animation (the score counter rolls up to soften this).
+- A single rocket or bomb cannot be fired by swapping it with a plain gem; it needs a match
+  (or another special) — a deliberate rule choice, documented in ARCHITECTURE.md.
+- Goals are capped at three chips in the HUD; the domain supports more.
 
 ## Phase 3 deliverables
 
@@ -92,33 +147,6 @@ to 50. Levels 1-3 keep their Phase 2 values; only their star thresholds and ids 
 | Play Mode, real scene and real save file | Started with no save: level selection showed only level 1 unlocked, 0/45 stars. Level 1 played from its button with hinted moves at normal speed: won in 11 moves (1,530 points, 1 star, "New best", Next offered), 0 view/model mismatches, `progress.json` written. Retry restarted level 1 (20 moves, score 0); Levels showed levels 1-2 unlocked; level 2 started from its button (8x8, 20 ice); a locked level 3 click was ignored. After leaving and re-entering Play Mode the selection loaded level 2 unlocked, 1 star and "Best 1,530" on level 1. The save file created by this check was deleted afterwards |
 | Damaged save at boot | Covered by a PlayMode test with a real `JsonProgressStore` (file moved to `.corrupt`, game starts fresh) |
 | Platform builds | Not repeated in this phase (as agreed) |
-
-## Known limitations
-
-- Placeholder art is generated procedurally; no audio or particle effects yet (Phase 4).
-- The HUD is portrait-first; in landscape the bars take a large share of the screen height.
-- Android and Web builds were not produced (planned for Phase 5); the Windows build was last
-  verified in Phase 1 and was not rebuilt in Phases 2 and 3.
-- On-device touch input has not been tested; touch goes through the same `<Pointer>` bindings
-  as the mouse, which were exercised in the Editor.
-- Simulated win rates and difficulty labels come from scripted policies (random and greedy hint);
-  they rank levels but are not real-player win rates, and no check proves a level solvable.
-  Levels 2-15 are labelled Hard or Very hard *for the greedy policy*; play-testing with people
-  has not been done.
-- Only wins are saved; a loss records nothing (no attempt counter or best score for lost games).
-- The save file is a plain JSON file on the device: it is not protected against editing (values
-  are only sanitised). Cloud save and multiple profiles are not supported.
-- Safe saves use `File.Replace`; this was verified only on Windows (Editor). Other platforms,
-  especially Web, need checking with their builds in Phase 5.
-- Level selection uses the generated placeholder look (stars, panels); locked levels show "Locked"
-  text rather than a lock icon (art is Phase 4).
-- Blockers are overlay-type (ice) only and boards are rectangular; board masks, new blocker types
-  and special gems as starting tiles were left out on purpose.
-- The HUD's goal counters and score update when a swap is resolved by the domain, so they can
-  run slightly ahead of the board animation (the score counter rolls up to soften this).
-- A single rocket or bomb cannot be fired by swapping it with a plain gem; it needs a match
-  (or another special) — a deliberate rule choice, documented in ARCHITECTURE.md.
-- Goals are capped at three chips in the HUD; the domain supports more.
 
 ## Phase 2 deliverables
 

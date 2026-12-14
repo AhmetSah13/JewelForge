@@ -4,7 +4,8 @@ _Last updated: 2026-12-14_
 
 **Current phase:** Phases 5 and 6 (builds, verification, publication preparation) — merged and **closed**,
 with the gaps listed below. No profiler data was obtained.
-**Next:** no further development is planned. The repository has not been pushed yet.
+**Next:** no further development is planned. Published at
+<https://github.com/AhmetSah13/JewelForge> with a v1.0.0 release (Windows build and test APK).
 
 ## Phases 5-6 deliverables
 
@@ -17,7 +18,7 @@ with the gaps listed below. No profiler data was obtained.
 | Application identifier `com.jewelforge.jewelforge` | Done |
 | README, architecture notes, asset licences, status | Done |
 | Profiling (CPU, GC, draw calls, memory) | **Not done** |
-| Sprite atlas, Build Profiles, CI, demo video/GIF, hosted Web build, final code review, tagged release | Dropped to close the project |
+| Sprite atlas, Build Profiles, CI, demo video/GIF, hosted Web build, final code review | Dropped to close the project |
 
 ## Phases 5-6 verification (2026-12-14)
 
@@ -52,7 +53,7 @@ with the gaps listed below. No profiler data was obtained.
 | Removed template packages | Visual Scripting, Version Control (collab-proxy), AI Navigation |
 | Active input handling | Input System package only |
 | Colour space | Linear |
-| Version control | Local Git repository with Git LFS (no remote yet) |
+| Version control | Git with Git LFS, hosted on GitHub |
 
 ## Phase 4 deliverables
 
@@ -253,7 +254,7 @@ should beat the hint policy.
 | Mouse/touch input (tap-tap and swipe), selection/swap/clear/fall/shuffle animations | Done |
 | HUD: score with progress, moves, target, seed, restart, game-over panel; safe area; aspect fitting | Done |
 | EditMode + PlayMode tests, Play Mode smoke test, Windows development build | Done |
-| README, CLAUDE.md, ARCHITECTURE, ROADMAP, PROJECT_STATUS | Done |
+| README, ARCHITECTURE, ROADMAP, PROJECT_STATUS | Done |
 
 ## Phase 1 verification (2026-12-13)
 

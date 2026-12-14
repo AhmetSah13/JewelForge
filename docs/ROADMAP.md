@@ -52,9 +52,10 @@ Merged to close the project.
 - Build menu entries for Windows, Android and Web; platform fixes for Web saves, Android frame
   rate and tall-screen layout
 - README, screenshots, architecture overview, licences and verified test results
+- Public GitHub repository and a v1.0.0 release with the Windows build and a test APK
 
 ## Not scheduled
 
 Dropped or not achieved: profiling figures, sprite atlas, Build Profiles, CI, validation on a
-physical device, Web load-time optimisation, demo video and GIFs, hosted Web build, final code
-review and tagged release.
+physical device, Web load-time optimisation, demo video and GIFs, hosted Web build and final code
+review.

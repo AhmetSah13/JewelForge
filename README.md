@@ -19,6 +19,14 @@ and an automated content pipeline.
 | PlayMode tests | 23 / 23 passed |
 | Windows, Android and Web builds | Succeeded, 0 errors |
 
+## Download
+
+Builds are attached to the [v1.0.0 release](https://github.com/AhmetSah13/JewelForge/releases/tag/v1.0.0):
+
+- **Windows:** unzip and run `JewelForge.exe`.
+- **Android:** the APK is **for testing only**. It is signed with a debug key and was tried in an
+  emulator, not on a physical phone.
+
 ## Features
 
 Core gameplay (Phase 1):
@@ -101,7 +109,7 @@ Requirements: Unity **6000.7.0f1** (Unity 6.7 LTS), Git LFS.
 
 ```bash
 git lfs install
-git clone <repository-url>
+git clone https://github.com/AhmetSah13/JewelForge.git
 ```
 
 Open the project in Unity 6000.7.0f1 and play `Assets/_Project/Scenes/Game.unity`.
@@ -168,6 +176,8 @@ docs/             Architecture, roadmap, status, asset licenses
 
 ## License
 
-All code, art and audio in this repository are original work for this portfolio project (see
-[docs/ASSET_LICENSES.md](docs/ASSET_LICENSES.md)).
-TextMesh Pro essentials (`Assets/TextMesh Pro`) are Unity package resources under their own terms.
+The original source code is released under the [MIT License](LICENSE).
+
+The MIT License does not cover third-party material: the LiberationSans font (SIL Open Font
+License 1.1) and the other TextMesh Pro resources in `Assets/TextMesh Pro`, or Unity and its
+packages, which keep their own terms. See [docs/ASSET_LICENSES.md](docs/ASSET_LICENSES.md).

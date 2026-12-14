@@ -82,3 +82,6 @@ desktop.ini
 # Local tool metadata
 .claude/
 .playwright-mcp/
+
+# Local AI assistant instructions
+CLAUDE.md
